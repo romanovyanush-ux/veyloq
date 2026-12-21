@@ -38,7 +38,7 @@ export const Header: React.FC<HeaderProps> = ({
                   <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#10B981] opacity-75" />
                   <span className="relative inline-flex h-2 w-2 rounded-full bg-[#10B981]" />
                 </span>
-                Gen #{genNumber} • Online
+                Gen #{genNumber} • В сети
               </span>
             </div>
             <span className="hidden text-[11px] text-[#94A3B8] sm:block">
@@ -66,7 +66,7 @@ export const Header: React.FC<HeaderProps> = ({
             <span>{creditLabel}</span>
           </button>
 
-          {/* Glowing PRO Access (Telegram Stars) Button */}
+          {/* Glowing 👑 Админ-панель (Безлимит ∞) Button */}
           <button
             type="button"
             onClick={onOpenPaywall}
@@ -79,8 +79,8 @@ export const Header: React.FC<HeaderProps> = ({
             <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#06B6D4]" />
             <span className="whitespace-nowrap">
               {proMode === 'unlimited'
-                ? 'PRO Active ★'
-                : 'PRO Access (Telegram Stars)'}
+                ? 'PRO Активен ★'
+                : '👑 Админ-панель (Безлимит ∞)'}
             </span>
           </button>
         </div>

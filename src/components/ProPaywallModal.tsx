@@ -93,7 +93,7 @@ export const ProPaywallModal: React.FC<ProPaywallModalProps> = ({
               id="pro-paywall-title"
               className="mt-2 font-display text-xl font-bold text-[#F1F5F9] sm:text-2xl"
             >
-              {outOfCredits ? 'Free Tasks Depleted — Upgrade Veyloq' : 'Unlock Veyloq PRO Access'}
+              {outOfCredits ? 'Бесплатно Depleted — Upgrade Veyloq' : 'Unlock Veyloq PRO Access'}
             </h2>
             <p className="mt-1 text-xs text-[#94A3B8] sm:text-sm">
               Fuel the collective research mesh with Telegram Stars. Instant activation, zero subscriptions.

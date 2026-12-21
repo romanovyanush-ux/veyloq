@@ -30,7 +30,7 @@ export const LiveEvolutionStrip: React.FC<LiveEvolutionStripProps> = ({
             <span className="inline-flex items-center gap-1.5">
               <Cpu className="h-3.5 w-3.5 text-[#06B6D4]" />
               <span>
-                Skills Learned:{' '}
+                Навыков роя:{' '}
                 <strong className="font-semibold text-[#F1F5F9]">
                   {skillsLearned.toLocaleString()}
                 </strong>
@@ -44,9 +44,9 @@ export const LiveEvolutionStrip: React.FC<LiveEvolutionStripProps> = ({
             <span className="inline-flex items-center gap-1.5">
               <Mic className={`h-3.5 w-3.5 ${isProcessing ? 'animate-pulse text-[#06B6D4]' : 'text-[#10B981]'}`} />
               <span>
-                Voice Engine:{' '}
+                Голосовой движок:{' '}
                 <strong className="font-semibold text-[#10B981]">
-                  {isProcessing ? 'Synthesizing' : 'Active'}
+                  {isProcessing ? 'Озвучиваю' : 'Активен'}
                 </strong>
               </span>
             </span>
@@ -58,7 +58,7 @@ export const LiveEvolutionStrip: React.FC<LiveEvolutionStripProps> = ({
             <span className="inline-flex items-center gap-1.5">
               <GitBranch className="h-3.5 w-3.5 text-[#06B6D4]" />
               <span>
-                Last GitHub Auto-Commit:{' '}
+                Обновление GitHub:{' '}
                 <strong className="font-semibold text-[#F1F5F9]">{lastCommitLabel}</strong>
               </span>
             </span>

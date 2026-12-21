@@ -225,7 +225,7 @@ export const OutputVoiceCard: React.FC<OutputVoiceCardProps> = ({
                 : 'text-[#94A3B8] hover:text-[#E2E8F0]'
             }`}
           >
-            Direct Answer
+            Direct Ответ
             {activeTab === 'answer' && (
               <span className="absolute inset-x-3 bottom-0 h-[2px] rounded-full bg-[#06B6D4] shadow-[0_0_8px_#06B6D4]" />
             )}
@@ -272,28 +272,28 @@ export const OutputVoiceCard: React.FC<OutputVoiceCardProps> = ({
           </button>
         </div>
 
-        {/* Active Tab Body */}
+        {/* Активен Tab Body */}
         <div className="p-4 sm:p-5">
           {activeTab === 'answer' && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <h2 className="font-display text-base font-bold leading-snug text-[#F1F5F9] sm:text-lg">
-                  {result.directAnswer.headline}
+                  {result.directОтвет.headline}
                 </h2>
                 <div className="flex items-center gap-1.5">
                   <span className="inline-flex items-center gap-1 rounded-md border border-[#10B981]/30 bg-[#10B981]/10 px-2 py-0.5 font-mono text-[11px] font-medium text-[#10B981]">
                     <ShieldCheck className="h-3.5 w-3.5" />
-                    {result.directAnswer.confidence}% Verified
+                    {result.directОтвет.confidence}% Verified
                   </span>
                   <span className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-[#05070C]/60 px-2 py-0.5 font-mono text-[11px] text-[#94A3B8]">
                     <Layers className="h-3 w-3 text-[#06B6D4]" />
-                    {result.directAnswer.skillsApplied} skills
+                    {result.directОтвет.skillsApplied} skills
                   </span>
                 </div>
               </div>
 
               <p className="text-sm leading-relaxed text-[#CBD5E1]">
-                {result.directAnswer.summary}
+                {result.directОтвет.summary}
               </p>
 
               <div className="rounded-xl border border-white/[0.07] bg-[#05070C]/60 p-3.5">
@@ -301,7 +301,7 @@ export const OutputVoiceCard: React.FC<OutputVoiceCardProps> = ({
                   Key Synthesis Takeaways
                 </p>
                 <ul className="space-y-2">
-                  {result.directAnswer.keyTakeaways.map((point, idx) => (
+                  {result.directОтвет.keyTakeaways.map((point, idx) => (
                     <li key={idx} className="flex items-start gap-2 text-xs leading-relaxed text-[#E2E8F0] sm:text-sm">
                       <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#10B981]" />
                       <span>{point}</span>

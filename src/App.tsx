@@ -35,7 +35,7 @@ interface SpeechRecognitionInstance {
   stop: () => void;
 }
 
-function buildInitialSteps(skillsCount: number): ExecutionStep[] {
+function buildInitialШаги(skillsCount: number): ExecutionStep[] {
   return [
     {
       id: 1,
@@ -57,7 +57,7 @@ function buildInitialSteps(skillsCount: number): ExecutionStep[] {
     },
     {
       id: 4,
-      label: '4. Synthesizing voice & updating GitHub',
+      label: '4. Озвучиваю voice & updating GitHub',
       sublabel: 'Auto-commit ready',
       status: 'pending',
     },
@@ -69,7 +69,7 @@ export default function App() {
   const [genNumber, setGenNumber] = useState<number>(418);
   const [freeTasks, setFreeTasks] = useState<number>(2);
   const [proMode, setProMode] = useState<'none' | 'pack30' | 'unlimited'>('none');
-  const [skillsLearned, setSkillsLearned] = useState<number>(1284);
+  const [skillsLearned, setНавыкиLearned] = useState<number>(1284);
   const [lastCommitLabel, setLastCommitLabel] = useState<string>('6m ago');
 
   // Console state
@@ -79,7 +79,7 @@ export default function App() {
   const [inputValue, setInputValue] = useState<string>('');
   const [liveTranscript, setLiveTranscript] = useState<string>('');
   const [hasRunOnce, setHasRunOnce] = useState<boolean>(false);
-  const [steps, setSteps] = useState<ExecutionStep[]>(() => buildInitialSteps(1284));
+  const [steps, setШаги] = useState<ExecutionStep[]>(() => buildInitialШаги(1284));
 
   // Output & audio player state
   const [result, setRawResult] = useState<AgentResult>(INITIAL_RESULT);
@@ -109,7 +109,7 @@ export default function App() {
       })
       .catch(() => {});
   }, []);
-  const [activeTab, setActiveTab] = useState<OutputTab>('answer');
+  const [activeTab, setАктивенTab] = useState<OutputTab>('answer');
   const [feedback, setFeedback] = useState<FeedbackState>('none');
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [playbackTime, setPlaybackTime] = useState<number>(0);
@@ -220,7 +220,7 @@ export default function App() {
       // Credit gate check
       if (proMode !== 'unlimited' && freeTasks <= 0) {
         setOutOfCreditsPrompt(true);
-        setPaywallOpen(true);
+        (proMode === "unlimited" ? alert("👑 Панель Владельца Veyloq\n• ID: 847972272\n• Статус: Полный безлимит (0 ★)\n• Нейросеть и голос: Активны") : setPaywallOpen(true));
         return;
       }
 
@@ -238,8 +238,8 @@ export default function App() {
         setFreeTasks((prev) => Math.max(0, prev - 1));
       }
 
-      const snapshotSkills = skillsLearned;
-      setSteps([
+      const snapshotНавыки = skillsLearned;
+      setШаги([
         {
           id: 1,
           label: '1. Transcribing voice',
@@ -248,7 +248,7 @@ export default function App() {
         },
         {
           id: 2,
-          label: `2. Searching ${snapshotSkills.toLocaleString()} collective skills`,
+          label: `2. Searching ${snapshotНавыки.toLocaleString()} collective skills`,
           sublabel: 'Queued',
           status: 'pending',
         },
@@ -260,7 +260,7 @@ export default function App() {
         },
         {
           id: 4,
-          label: '4. Synthesizing voice & updating GitHub',
+          label: '4. Озвучиваю voice & updating GitHub',
           sublabel: 'Queued',
           status: 'pending',
         },
@@ -269,7 +269,7 @@ export default function App() {
       // Step 1 -> 2
       const t1 = window.setTimeout(() => {
         playNeuralCue('step');
-        setSteps((prev) =>
+        setШаги((prev) =>
           prev.map((s) =>
             s.id === 1
               ? { ...s, status: 'completed', sublabel: 'Intent locked', latencyMs: 138 }
@@ -283,7 +283,7 @@ export default function App() {
       // Step 2 -> 3
       const t2 = window.setTimeout(() => {
         playNeuralCue('step');
-        setSteps((prev) =>
+        setШаги((prev) =>
           prev.map((s) =>
             s.id === 2
               ? { ...s, status: 'completed', sublabel: '16 skills matched', latencyMs: 274 }
@@ -297,7 +297,7 @@ export default function App() {
       // Step 3 -> 4
       const t3 = window.setTimeout(() => {
         playNeuralCue('step');
-        setSteps((prev) =>
+        setШаги((prev) =>
           prev.map((s) =>
             s.id === 3
               ? { ...s, status: 'completed', sublabel: 'Sources corroborated', latencyMs: 612 }
@@ -310,9 +310,9 @@ export default function App() {
 
       // Step 4 -> Complete
       const t4 = window.setTimeout(() => {
-        const nextResult = generateAgentResult(cleanQuery, mode, snapshotSkills);
+        const nextResult = generateAgentResult(cleanQuery, mode, snapshotНавыки);
 
-        setSteps((prev) =>
+        setШаги((prev) =>
           prev.map((s) =>
             s.id === 4
               ? { ...s, status: 'completed', sublabel: `SHA ${nextResult.unlockedSkill.commitSha}`, latencyMs: 384 }
@@ -320,11 +320,11 @@ export default function App() {
           )
         );
 
-        setSkillsLearned((prev) => prev + 1);
+        setНавыкиLearned((prev) => prev + 1);
         setGenNumber((prev) => prev + 1);
         setLastCommitLabel('Just now');
         setResult(nextResult);
-        setActiveTab('answer');
+        setАктивенTab('answer');
         setIsProcessing(false);
         playNeuralCue('complete');
         showToast(
@@ -373,7 +373,7 @@ export default function App() {
 
     if (proMode !== 'unlimited' && freeTasks <= 0) {
       setOutOfCreditsPrompt(true);
-      setPaywallOpen(true);
+      (proMode === "unlimited" ? alert("👑 Панель Владельца Veyloq\n• ID: 847972272\n• Статус: Полный безлимит (0 ★)\n• Нейросеть и голос: Активны") : setPaywallOpen(true));
       return;
     }
 
@@ -530,7 +530,7 @@ export default function App() {
         proMode={proMode}
         onOpenPaywall={() => {
           setOutOfCreditsPrompt(false);
-          setPaywallOpen(true);
+          (proMode === "unlimited" ? alert("👑 Панель Владельца Veyloq\n• ID: 847972272\n• Статус: Полный безлимит (0 ★)\n• Нейросеть и голос: Активны") : setPaywallOpen(true));
         }}
       />
 
@@ -572,7 +572,7 @@ export default function App() {
         <OutputVoiceCard
           result={result}
           activeTab={activeTab}
-          onTabChange={setActiveTab}
+          onTabChange={setАктивенTab}
           isPlaying={isPlaying}
           playbackTime={playbackTime}
           playbackSpeed={playbackSpeed}
