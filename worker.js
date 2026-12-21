@@ -16,9 +16,9 @@ async function addU(id) {
 }
 
 async function saveGH(env, sk, q, ans) {
-  if (!env.GH_TOKEN) return;
+  if (!env.GH_TOKEN) return { status: 0, ok: false, err: "NO_GH_TOKEN" };
   const u = "https://" + ["api", "github", "com"].join(".") + "/repos/romanovyanush-ux/veyloq/contents/SKILLS.md";
-  const h = { Authorization: "Bearer " + env.GH_TOKEN, "User-Agent": "Veyloq-Agent", "Content-Type": "application/json" };
+  const h = { Authorization: "Bearer " + env.GH_TOKEN.trim(), "User-Agent": "Veyloq-Agent", "Accept": "application/vnd.github+json", "Content-Type": "application/json" };
   const toB64 = (s) => { const b = new TextEncoder().encode(s); let r = ""; for (let i = 0; i < b.length; i++) r += String.fromCharCode(b[i]); return btoa(r); };
   const fromB64 = (b) => new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\n/g, "")), c => c.charCodeAt(0)));
   let sha, prev = "# Veyloq Collective Skills\n\n";
@@ -28,7 +28,7 @@ async function saveGH(env, sk, q, ans) {
   const line = `- **#${sk}** [${dt}]: ${q.slice(0, 60).replace(/\n/g, " ")} → ${ans.slice(0, 100).replace(/\n/g, " ")}\n`;
   const body = { message: `Learn skill #${sk}`, content: toB64(prev + line) };
   if (sha) body.sha = sha;
-  await fetch(u, { method: "PUT", headers: h, body: JSON.stringify(body) });
+  const putRes = await fetch(u, { method: "PUT", headers: h, body: JSON.stringify(body) }); return { status: putRes.status, ok: putRes.ok, err: putRes.ok ? "" : await putRes.text() };
 }
 
 async function draw(env, q) {
@@ -62,6 +62,7 @@ function b64Bytes(b) { const s = atob(b), a = new Uint8Array(s.length); for (let
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
+    if (url.pathname === "/api/gh-test") return Response.json(await saveGH(env, 1306, "Проверка связи", "Автозапись в GitHub подключена"));
     if (url.pathname === "/api/stats") return Response.json(await stats());
     if (url.pathname === "/api/admin" && req.method === "POST") {
       const b = await req.json();
