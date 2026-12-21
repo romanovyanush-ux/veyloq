@@ -31,13 +31,7 @@ async function saveGH(env, sk, q, ans) {
   const putRes = await fetch(u, { method: "PUT", headers: h, body: JSON.stringify(body) }); return { status: putRes.status, ok: putRes.ok, err: putRes.ok ? "" : await putRes.text() };
 }
 
-async function draw(env, q) {
-  try {
-    const t = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", { messages: [{ role: "system", content: "Translate to English image prompt (15 words max). ONLY prompt." }, { role: "user", content: q }], max_tokens: 50 });
-    const img = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt: (t.response || q).trim(), num_steps: 4 });
-    return img?.image || "";
-  } catch { return ""; }
-}
+async function draw(env,q){try{const t=await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast",{messages:[{role:"system",content:"English image prompt, max 12 words. ONLY prompt."},{role:"user",content:q}],max_tokens:40});const st=await env.AI.run("@cf/bytedance/stable-diffusion-xl-lightning",{prompt:(t.response||q).trim()});const u=new Uint8Array(await new Response(st).arrayBuffer());let s="";for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(s);}catch{return "";}}
 
 async function ask(env, q, lang) {
   const now = new Date().toLocaleString(lang === "en" ? "en-US" : "ru-RU", { timeZone: "Europe/Minsk", dateStyle: "short", timeStyle: "short" });
