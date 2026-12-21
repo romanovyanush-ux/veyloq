@@ -32,7 +32,7 @@ export const ShareCardModal: React.FC<ShareCardModalProps> = ({
 
   if (!isOpen) return null;
 
-  const shareText = `⚡ Veyloq Gen #${genNumber} (${result.directОтвет.confidence}% Verified)\n\n${result.directОтвет.headline}\n\n+1 Skill Auto-Committed: ${result.unlockedSkill.skillName} (${result.unlockedSkill.commitSha})`;
+  const shareText = `⚡ Veyloq Gen #${genNumber} (${result.directAnswer.confidence}% Verified)\n\n${result.directAnswer.headline}\n\n+1 Skill Auto-Committed: ${result.unlockedSkill.skillName} (${result.unlockedSkill.commitSha})`;
   const telegramShareUrl = `https://t.me/share/url?url=${encodeURIComponent(
     'https://t.me/VeyloqBot'
   )}&text=${encodeURIComponent(shareText)}`;
@@ -84,20 +84,20 @@ export const ShareCardModal: React.FC<ShareCardModalProps> = ({
               <VeyloqLogo className="h-6 w-6" />
               <span className="font-display text-sm font-bold text-[#F1F5F9]">Veyloq</span>
               <span className="font-mono text-[10px] text-[#94A3B8]">
-                Gen #{genNumber} • {skillsLearned.toLocaleString()} Навыки
+                Gen #{genNumber} • {skillsLearned.toLocaleString()} Skills
               </span>
             </div>
             <span className="inline-flex items-center gap-1 rounded-full border border-[#10B981]/35 bg-[#10B981]/10 px-2 py-0.5 font-mono text-[10px] text-[#10B981]">
               <ShieldCheck className="h-3 w-3" />
-              {result.directОтвет.confidence}% Verified
+              {result.directAnswer.confidence}% Verified
             </span>
           </div>
 
           <h3 className="mt-3 font-display text-sm font-bold leading-snug text-[#F1F5F9] sm:text-base">
-            {result.directОтвет.headline}
+            {result.directAnswer.headline}
           </h3>
           <p className="mt-1.5 line-clamp-3 text-xs leading-relaxed text-[#CBD5E1]">
-            {result.directОтвет.summary}
+            {result.directAnswer.summary}
           </p>
 
           <div className="mt-3 flex items-center justify-between rounded-lg border border-white/[0.08] bg-[#05070C]/80 px-3 py-2 font-mono text-[10px]">

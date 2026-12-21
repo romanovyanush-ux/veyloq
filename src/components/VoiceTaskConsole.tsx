@@ -176,7 +176,7 @@ export const VoiceTaskConsole: React.FC<VoiceTaskConsoleProps> = ({
               type="button"
               onClick={handleOrbClick}
               disabled={isProcessing}
-              aria-label={isListening ? 'Stop listening and run task' : 'Нажми, чтобы сказать Veyloq'}
+              aria-label={isListening ? 'Stop listening and run task' : 'Нажми, чтобы задать задачу Veyloq'}
               className={`group relative z-10 flex h-24 w-24 flex-col items-center justify-center rounded-full border transition-all duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#06B6D4] active:scale-95 disabled:cursor-wait ${
                 isListening
                   ? 'border-[#06B6D4] bg-gradient-to-b from-[#06B6D4]/30 via-[#0E131F] to-[#10B981]/25 shadow-[0_0_45px_rgba(6,182,212,0.55)]'
@@ -205,12 +205,12 @@ export const VoiceTaskConsole: React.FC<VoiceTaskConsoleProps> = ({
                 ? 'Listening to Voice Stream…'
                 : isProcessing
                   ? 'Veyloq Collective Executing…'
-                  : 'Нажми, чтобы сказать Veyloq'}
+                  : 'Нажми, чтобы задать задачу Veyloq'}
             </h1>
             <p className="max-w-md text-xs text-[#94A3B8]">
               {isListening
                 ? liveTranscript || 'Speak naturally — transcribing into collective research mesh'
-                : `Голосовой ИИ-интеллект на базе ${skillsLearned.toLocaleString()}+ коллективных навыков роя`}
+                : `Коллективный ИИ-интеллект на базе ${skillsLearned.toLocaleString()}+ самообучающихся навыков роя`}
             </p>
           </div>
 
@@ -241,7 +241,7 @@ export const VoiceTaskConsole: React.FC<VoiceTaskConsoleProps> = ({
             })}
           </div>
 
-          {/* Toggle: Отвечать голосом: ON */}
+          {/* Toggle: Reply with Voice Note: ON */}
           <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
             <button
               type="button"
@@ -260,7 +260,7 @@ export const VoiceTaskConsole: React.FC<VoiceTaskConsoleProps> = ({
                 <VolumeX className="h-3.5 w-3.5 text-[#64748B]" />
               )}
               <span>
-                Отвечать голосом:{' '}
+                Reply with Voice Note:{' '}
                 <strong
                   className={`font-mono ${
                     voiceReplyEnabled ? 'text-[#10B981]' : 'text-[#94A3B8]'
@@ -295,7 +295,7 @@ export const VoiceTaskConsole: React.FC<VoiceTaskConsoleProps> = ({
                 value={inputValue}
                 onChange={(e) => onChangeInput(e.target.value)}
                 disabled={isProcessing}
-                placeholder="Напиши вопрос, вставь ссылку или новость..."
+                placeholder="Напиши вопрос, задачу или вставь ссылку..."
                 aria-label="Or paste any link, news, or task"
                 className="w-full bg-transparent py-2 text-sm text-[#F1F5F9] placeholder-[#64748B] focus:outline-none disabled:opacity-60"
               />
@@ -370,10 +370,10 @@ export const VoiceTaskConsole: React.FC<VoiceTaskConsoleProps> = ({
               />
               <span>
                 {isProcessing
-                  ? `Pipeline Активен • Step ${Math.max(1, activeStepIndex + 1)}/4`
+                  ? `Pipeline Active • Step ${Math.max(1, activeStepIndex + 1)}/4`
                   : pipelineVisible && completedCount === steps.length
                     ? 'Execution Pipeline Verified • 4/4 Stages Complete'
-                    : `Live Execution Pipeline • ${skillsLearned.toLocaleString()} Навыки Ready`}
+                    : `Live Execution Pipeline • ${skillsLearned.toLocaleString()} Skills Ready`}
               </span>
             </div>
             <span className="font-mono text-[10px] text-[#64748B]">
@@ -384,14 +384,14 @@ export const VoiceTaskConsole: React.FC<VoiceTaskConsoleProps> = ({
           {/* Step-by-step animated chain */}
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
             {steps.map((step, index) => {
-              const isАктивен = step.status === 'active';
+              const isActive = step.status === 'active';
               const isDone = step.status === 'completed';
 
               return (
                 <div
                   key={step.id}
                   className={`relative flex flex-col justify-between overflow-hidden rounded-lg border px-2.5 py-2 transition-all duration-300 ${
-                    isАктивен
+                    isActive
                       ? 'border-[#06B6D4]/60 bg-[#06B6D4]/10 shadow-[0_0_18px_-6px_rgba(6,182,212,0.5)]'
                       : isDone
                         ? 'border-[#10B981]/35 bg-[#10B981]/[0.07]'
@@ -399,7 +399,7 @@ export const VoiceTaskConsole: React.FC<VoiceTaskConsoleProps> = ({
                   }`}
                 >
                   {/* Animated progress sweep on active step */}
-                  {isАктивен && (
+                  {isActive && (
                     <div
                       aria-hidden="true"
                       className="animate-beam pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-[#06B6D4]/20 to-transparent"
@@ -409,7 +409,7 @@ export const VoiceTaskConsole: React.FC<VoiceTaskConsoleProps> = ({
                   <div className="relative flex items-start justify-between gap-1.5">
                     <span
                       className={`text-[11px] font-semibold leading-snug ${
-                        isАктивен
+                        isActive
                           ? 'text-[#22D3EE]'
                           : isDone
                             ? 'text-[#F1F5F9]'
@@ -422,7 +422,7 @@ export const VoiceTaskConsole: React.FC<VoiceTaskConsoleProps> = ({
                     <span className="mt-0.5 shrink-0">
                       {isDone ? (
                         <CheckCircle2 className="h-3.5 w-3.5 text-[#10B981]" />
-                      ) : isАктивен ? (
+                      ) : isActive ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin text-[#06B6D4]" />
                       ) : index === steps.length - 1 ? (
                         <GitBranch className="h-3 w-3 text-[#475569]" />
@@ -435,7 +435,7 @@ export const VoiceTaskConsole: React.FC<VoiceTaskConsoleProps> = ({
                   <div className="relative mt-1.5 flex items-center justify-between font-mono text-[10px]">
                     <span
                       className={`truncate ${
-                        isАктивен
+                        isActive
                           ? 'text-[#06B6D4]'
                           : isDone
                             ? 'text-[#10B981]'
