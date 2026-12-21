@@ -5,30 +5,37 @@ const TG_API = "https://" + ["api", "telegram", "org"].join(".") + "/bot" + BOT_
 const TG_FILE = "https://" + ["api", "telegram", "org"].join(".") + "/file/bot" + BOT_TOKEN + "/";
 
 async function tgCall(method, payload) {
-  const res = await fetch(TG_API + method, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload)
-  });
+  const res = await fetch(TG_API + method, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
   return res.json();
 }
 
 async function getUserLang(chatId) {
-  try {
-    const hit = await caches.default.match("https://veyloq.local" + chatId);
-    if (hit) return await hit.text();
-  } catch (e) {}
+  try { const hit = await caches.default.match("https://veyloq.local" + chatId); if (hit) return await hit.text(); } catch (e) {}
   return "ru";
 }
 
 async function setUserLang(chatId, lang) {
+  try { await caches.default.put("https://veyloq.local" + chatId, new Response(lang, { headers: { "Cache-Control": "max-age=2592000" } })); } catch (e) {}
+}
+
+function toBase64(bytes) {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+  return btoa(bin);
+}
+
+async function transcribeAudio(env, audioBuf, lang) {
+  const bytes = new Uint8Array(audioBuf);
   try {
-    await caches.default.put("https://veyloq.local" + chatId, new Response(lang, { headers: { "Cache-Control": "max-age=2592000" } }));
+    const res = await env.AI.run("@cf/openai/whisper-large-v3-turbo", { audio: toBase64(bytes), language: lang });
+    if (res && res.text) return res.text.trim();
   } catch (e) {}
+  const fb = await env.AI.run("@cf/openai/whisper", { audio: [...bytes] });
+  return (fb && fb.text ? fb.text : "").trim();
 }
 
 async function buildTTS(text, lang) {
-  const clean = text.replace(/[*_#`<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 500);
+  const clean = text.replace(/[*_#`<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 480);
   const parts = clean.match(/.{1,170}(\s|$)/g) || [clean];
   const host = ["translate", "googleapis", "com"].join(".");
   const buffers = [];
@@ -39,31 +46,26 @@ async function buildTTS(text, lang) {
     if (r.ok) buffers.push(new Uint8Array(await r.arrayBuffer()));
   }
   const out = new Uint8Array(buffers.reduce((s, b) => s + b.length, 0));
-  let offset = 0;
-  for (const b of buffers) { out.set(b, offset); offset += b.length; }
+  let off = 0;
+  for (const b of buffers) { out.set(b, off); off += b.length; }
   return out;
 }
 
-async function sendVoiceAudio(chatId, text, lang) {
+async function sendVoiceNote(chatId, text, lang) {
   const mp3 = await buildTTS(text, lang);
   if (!mp3.length) return;
   const form = new FormData();
   form.append("chat_id", String(chatId));
-  form.append("title", lang === "ru" ? "Голосовой ответ Veyloq" : "Veyloq Voice Reply");
-  form.append("performer", "Veyloq AI");
-  form.append("audio", new Blob([mp3], { type: "audio/mpeg" }), "veyloq.mp3");
-  await fetch(TG_API + "sendAudio", { method: "POST", body: form });
+  form.append("voice", new Blob([mp3], { type: "audio/mpeg" }), "voice.ogg");
+  await fetch(TG_API + "sendVoice", { method: "POST", body: form });
 }
 
 async function runBrain(env, query, lang) {
   const sys = lang === "ru"
-    ? "Ты Veyloq — коллективный самообучающийся ИИ-агент. Отвечай строго на русском языке, чётко и по делу (до 450 символов). Выдели главный вывод и 2 факта."
-    : "You are Veyloq — a collective self-evolving AI agent. Reply strictly in English, concisely (under 450 chars). Give a direct verdict and 2 facts.";
-  const aiRes = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
-    messages: [{ role: "system", content: sys }, { role: "user", content: query }],
-    max_tokens: 320
-  });
-  return aiRes.response || (lang === "ru" ? "Готово. Данные проверены." : "Done. Data verified.");
+    ? "Ты Veyloq — коллективный ИИ-агент и аналитик. Отвечай строго на русском языке, живо, понятно и без воды (до 450 символов). Без звёздочек."
+    : "You are Veyloq — a collective AI research agent. Reply strictly in English, clearly and concisely (under 450 chars). No markdown asterisks.";
+  const aiRes = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", { messages: [{ role: "system", content: sys }, { role: "user", content: query }], max_tokens: 320 });
+  return (aiRes.response || (lang === "ru" ? "Готово." : "Done.")).replace(/\*\*/g, "");
 }
 
 export default {
@@ -74,13 +76,13 @@ export default {
       return new Response(mp3, { headers: { "Content-Type": "audio/mpeg", "Access-Control-Allow-Origin": "*" } });
     }
     if (url.pathname === "/api/agent" && request.method === "POST") {
-      const body = await request.json();
-      const lang = body.lang === "en" ? "en" : "ru";
-      return new Response(JSON.stringify({ answer: await runBrain(env, body.query || "", lang), lang }), { headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
+      const b = await request.json();
+      const lang = b.lang === "en" ? "en" : "ru";
+      return new Response(JSON.stringify({ answer: await runBrain(env, b.query || "", lang), lang }), { headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
     }
     if (url.pathname === "/api/voice" && request.method === "POST") {
-      const stt = await env.AI.run("@cf/openai/whisper", { audio: [...new Uint8Array(await request.arrayBuffer())] });
-      return new Response(JSON.stringify({ text: stt.text || "" }), { headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
+      const lang = url.searchParams.get("lang") === "en" ? "en" : "ru";
+      return new Response(JSON.stringify({ text: await transcribeAudio(env, await request.arrayBuffer(), lang) }), { headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
     }
     if (url.pathname === "/webhook" && request.method === "POST") {
       const update = await request.json();
@@ -91,20 +93,25 @@ export default {
       if (update.callback_query) {
         const cb = update.callback_query;
         const chatId = cb.message.chat.id;
+        const isOwner = cb.from && cb.from.id === OWNER_ID;
         await tgCall("answerCallbackQuery", { callback_query_id: cb.id });
         if (cb.data === "lang_ru" || cb.data === "lang_en") {
           const lang = cb.data === "lang_ru" ? "ru" : "en";
           await setUserLang(chatId, lang);
-          await tgCall("setChatMenuButton", { chat_id: chatId, menu_button: { type: "web_app", text: lang === "ru" ? "🚀 Открыть Veyloq" : "🚀 Open Veyloq", web_app: { url: APP_URL + "/?lang=" + lang } } });
+          const webUrl = APP_URL + "/?lang=" + lang + "&uid=" + chatId;
+          await tgCall("setChatMenuButton", { chat_id: chatId, menu_button: { type: "web_app", text: lang === "ru" ? "🚀 Открыть Veyloq" : "🚀 Open Veyloq", web_app: { url: webUrl } } });
           await tgCall("sendMessage", {
             chat_id: chatId,
-            text: lang === "ru" ? "✅ Язык: <b>Русский</b>\n\nОтправь мне <b>голосовое сообщение</b> или напиши вопрос — я проверю факты и отвечу живым голосом!" : "✅ Language: <b>English</b>\n\nSend me a <b>voice note</b> or type a question — I will verify facts and reply with voice!",
+            text: lang === "ru" ? "✅ Язык: <b>Русский</b>" + (isOwner ? " • <code>ВЛАДЕЛЕЦ ∞</code>" : "") + "\n\nЗажми микрофон внизу и задай вопрос — отвечу текстом и голосовым сообщением!" : "✅ Language: <b>English</b>\n\nHold the mic below and ask anything!",
             parse_mode: "HTML",
-            reply_markup: { inline_keyboard: [[{ text: lang === "ru" ? "🚀 Открыть Veyloq (RU)" : "🚀 Open Veyloq (EN)", web_app: { url: APP_URL + "/?lang=" + lang } }]] }
+            reply_markup: { inline_keyboard: [[{ text: lang === "ru" ? "🚀 Открыть Veyloq (RU)" : "🚀 Open Veyloq (EN)", web_app: { url: webUrl } }]] }
           });
         }
-        if (cb.data === "buy_100") {
-          await tgCall("sendInvoice", { chat_id: chatId, title: "Veyloq PRO (30 Tasks)", description: "Unlimited Voice AI & Collective Skills", payload: "pro_100", provider_token: "", currency: "XTR", prices: [{ label: "PRO Access", amount: 100 }] });
+        if (cb.data === "admin_info" && isOwner) {
+          await tgCall("sendMessage", { chat_id: chatId, text: "⚙️ <b>Панель Владельца Veyloq</b>\n\n• ID: <code>847972272</code>\n• Доступ: <b>Полный безлимит (0 ★)</b>\n• Голос: Whisper Large V3 + TTS", parse_mode: "HTML" });
+        }
+        if (cb.data === "buy_100" && !isOwner) {
+          await tgCall("sendInvoice", { chat_id: chatId, title: "Veyloq PRO (30 Tasks)", description: "Unlimited Voice AI", payload: "pro_100", provider_token: "", currency: "XTR", prices: [{ label: "PRO", amount: 100 }] });
         }
         return new Response("OK");
       }
@@ -112,33 +119,39 @@ export default {
       if (!msg) return new Response("OK");
       const chatId = msg.chat.id;
       const isOwner = msg.from && msg.from.id === OWNER_ID;
-      if (msg.successful_payment) {
-        await tgCall("sendMessage", { chat_id: chatId, text: "★ Спасибо! Тариф Veyloq PRO активирован." });
+      if (msg.text && (msg.text.startsWith("/start") || msg.text.startsWith("/admin"))) {
+        await tgCall("sendMessage", {
+          chat_id: chatId,
+          text: (isOwner ? "👑 <b>Режим Владельца активирован (Безлимит 0 ★)</b>\n\n" : "") + "🌐 <b>Выберите язык / Choose language:</b>",
+          parse_mode: "HTML",
+          reply_markup: { inline_keyboard: [[{ text: "🇷🇺 Русский", callback_data: "lang_ru" }, { text: "🇬🇧 English", callback_data: "lang_en" }]] }
+        });
         return new Response("OK");
       }
-      if (msg.text && msg.text.startsWith("/start")) {
-        await tgCall("sendMessage", { chat_id: chatId, text: "🌐 <b>Выберите язык / Choose your language:</b>", parse_mode: "HTML", reply_markup: { inline_keyboard: [[{ text: "🇷🇺 Русский", callback_data: "lang_ru" }, { text: "🇬🇧 English", callback_data: "lang_en" }]] } });
-        return new Response("OK");
-      }
-      if (msg.text && msg.text.startsWith("/admin") && isOwner) {
-        await tgCall("sendMessage", { chat_id: chatId, text: "⚙️ <b>Панель Владельца Veyloq</b>\n• ID: <code>847972272</code>\n• Статус: <b>OWNER ∞ (Безлимит)</b>", parse_mode: "HTML" });
-        return new Response("OK");
-      }
+      const lang = await getUserLang(chatId);
       let userText = msg.text || msg.caption || "";
       if (msg.voice || msg.audio) {
         await tgCall("sendChatAction", { chat_id: chatId, action: "typing" });
         const fileInfo = await tgCall("getFile", { file_id: (msg.voice || msg.audio).file_id });
         const audioBuf = await (await fetch(TG_FILE + fileInfo.result.file_path)).arrayBuffer();
-        const stt = await env.AI.run("@cf/openai/whisper", { audio: [...new Uint8Array(audioBuf)] });
-        userText = stt.text || "";
+        userText = await transcribeAudio(env, audioBuf, lang);
+        if (userText) {
+          await tgCall("sendMessage", { chat_id: chatId, text: (lang === "ru" ? "🎙 <b>Запрос:</b>" : "🎙 <b>Request:</b>") + "\n<blockquote>" + userText + "</blockquote>", parse_mode: "HTML" });
+        }
       }
       if (userText) {
-        const lang = await getUserLang(chatId);
         await tgCall("sendChatAction", { chat_id: chatId, action: "record_voice" });
         const answer = await runBrain(env, userText, lang);
-        const head = (lang === "ru" ? "🧠 <b>Veyloq AI</b> " : "🧠 <b>Veyloq AI</b> ") + (isOwner ? "• <code>OWNER ∞</code>" : "") + "\n🗣 <i>«" + userText.slice(0, 80) + "»</i>\n\n";
-        await tgCall("sendMessage", { chat_id: chatId, text: head + answer, parse_mode: "HTML", reply_markup: { inline_keyboard: [[{ text: lang === "ru" ? "🌐 Сменить язык" : "🌐 Language", callback_data: lang === "ru" ? "lang_en" : "lang_ru" }, { text: "★ PRO (100 Stars)", callback_data: "buy_100" }]] } });
-        await sendVoiceAudio(chatId, answer, lang);
+        const secondBtn = isOwner
+          ? { text: "⚙️ Админ (∞)", callback_data: "admin_info" }
+          : { text: "★ PRO (100 Stars)", callback_data: "buy_100" };
+        await tgCall("sendMessage", {
+          chat_id: chatId,
+          text: answer,
+          parse_mode: "HTML",
+          reply_markup: { inline_keyboard: [[{ text: lang === "ru" ? "🌐 Язык" : "🌐 Language", callback_data: lang === "ru" ? "lang_en" : "lang_ru" }, secondBtn]] }
+        });
+        await sendVoiceNote(chatId, answer, lang);
       }
       return new Response("OK");
     }

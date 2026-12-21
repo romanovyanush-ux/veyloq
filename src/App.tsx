@@ -1,18 +1,20 @@
 import React, { useState, useEffect, useRef } from 'react';
 const OWNER_ID = 847972272;
 const TEXTS = {
-  ru: { sub: 'Коллективный голосовой ИИ', skills: 'Навыков', sync: 'GitHub', ok: 'Активен', free: '2 Бесплатно', owner: 'ВЛАДЕЛЕЦ ∞', mic: 'Нажми для записи голоса', rec: 'Говори... Нажми ещё раз', stt: 'Расшифровываю...', hint: 'Или отправь голосовое прямо в чат бота!', ph: 'Напиши вопрос или вставь новость...', btn: 'Запустить Veyloq', wait: 'Думаю и проверяю...', tts: 'Озвучить', ver: '✓ Проверено ИИ • +1 Навык', share: '📤 Поделиться' },
-  en: { sub: 'Collective Voice AI Hive', skills: 'Skills', sync: 'GitHub', ok: 'Active', free: '2 Free', owner: 'OWNER ∞', mic: 'Tap to Record Voice', rec: 'Listening... Tap again', stt: 'Transcribing...', hint: 'Or send a voice note directly in bot chat!', ph: 'Ask anything or paste news...', btn: 'Run Veyloq Agent', wait: 'Analyzing...', tts: 'Voice Reply', ver: '✓ AI Verified • +1 Skill', share: '📤 Share' }
+  ru: { sub: 'Коллективный голосовой ИИ', skills: 'Навыков', ok: 'Активен', free: '2 Бесплатно', owner: 'ВЛАДЕЛЕЦ ∞', mic: 'Нажми для записи голоса', rec: 'Говори... Нажми ещё раз', stt: 'Расшифровываю...', hint: 'Или зажми микрофон прямо в чате бота!', ph: 'Напиши вопрос или вставь новость...', btn: 'Запустить Veyloq', wait: 'Думаю и проверяю...', tts: 'Озвучить ответ', ver: '✓ Проверено ИИ', share: '📤 Поделиться' },
+  en: { sub: 'Collective Voice AI Hive', skills: 'Skills', ok: 'Active', free: '2 Free', owner: 'OWNER ∞', mic: 'Tap to Record Voice', rec: 'Listening... Tap again', stt: 'Transcribing...', hint: 'Or hold the mic directly in bot chat!', ph: 'Ask anything or paste news...', btn: 'Run Veyloq Agent', wait: 'Analyzing...', tts: 'Play Voice', ver: '✓ AI Verified', share: '📤 Share' }
 };
 export function App() {
-  const [lang, setLang] = useState<'ru' | 'en'>(new URLSearchParams(window.location.search).get('lang') === 'en' ? 'en' : 'ru');
+  const p = new URLSearchParams(window.location.search);
+  const [lang, setLang] = useState<'ru' | 'en'>(p.get('lang') === 'en' ? 'en' : 'ru');
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [isRec, setIsRec] = useState(false);
   const [note, setNote] = useState('');
   const [answer, setAnswer] = useState('');
-  const [skills, setSkills] = useState(1288);
-  const [isOwner, setIsOwner] = useState(false);
+  const [skills, setSkills] = useState(1290);
+  const [isOwner, setIsOwner] = useState(p.get('uid') === String(OWNER_ID));
+  const [modal, setModal] = useState<'none' | 'pro'>('none');
   const recRef = useRef<MediaRecorder | null>(null);
   const chunks = useRef<Blob[]>([]);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -20,7 +22,11 @@ export function App() {
 
   useEffect(() => {
     const tg = (window as any).Telegram?.WebApp;
-    if (tg) { tg.ready(); tg.expand(); if (tg.initDataUnsafe?.user?.id === OWNER_ID) setIsOwner(true); }
+    if (tg) {
+      tg.ready();
+      tg.expand();
+      if (tg.initDataUnsafe?.user?.id === OWNER_ID) setIsOwner(true);
+    }
   }, []);
 
   const playTTS = (txt?: string) => {
@@ -28,6 +34,7 @@ export function App() {
     if (!s) return;
     if (audioRef.current) audioRef.current.pause();
     const a = new Audio('/api/tts?lang=' + lang + '&text=' + encodeURIComponent(s.slice(0, 400)));
+    a.loop = false;
     audioRef.current = a;
     a.play().catch(() => {});
   };
@@ -39,10 +46,10 @@ export function App() {
     try {
       const r = await fetch('/api/agent', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: q, lang }) });
       const d = await r.json();
-      setAnswer(d.answer);
+      setAnswer(d.answer || '');
       setSkills((n) => n + 1);
       playTTS(d.answer);
-    } catch { setAnswer('Error'); } finally { setLoading(false); }
+    } catch { setAnswer(lang === 'ru' ? 'Ошибка сети' : 'Network error'); } finally { setLoading(false); }
   };
 
   const toggleMic = async () => {
@@ -54,7 +61,7 @@ export function App() {
       rec.ondataavailable = (e) => chunks.current.push(e.data);
       rec.onstop = async () => {
         stream.getTracks().forEach((tr) => tr.stop());
-        const d = await (await fetch('/api/voice', { method: 'POST', body: new Blob(chunks.current, { type: 'audio/webm' }) })).json();
+        const d = await (await fetch('/api/voice?lang=' + lang, { method: 'POST', body: new Blob(chunks.current, { type: 'audio/webm' }) })).json();
         setNote('');
         if (d.text) { setQuery(d.text); runAgent(d.text); }
       };
@@ -74,13 +81,13 @@ export function App() {
         </div>
         <div className="flex items-center gap-1.5">
           <button onClick={() => setLang(lang === 'ru' ? 'en' : 'ru')} className="text-xs font-bold px-2.5 py-1.5 rounded-lg bg-slate-900 border border-cyan-500/40 text-cyan-300">{lang === 'ru' ? '🇷🇺 RU' : '🇬🇧 EN'}</button>
-          <a href="https://t.me" className="text-xs font-bold px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-cyan-500 to-emerald-400 text-slate-950">★ PRO</a>
+          <button onClick={() => setModal('pro')} className="text-xs font-bold px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-cyan-500 to-emerald-400 text-slate-950">{isOwner ? '⚙️ Админ' : '★ PRO'}</button>
         </div>
       </header>
       <div className="px-4 pt-3">
         <div className="rounded-xl bg-[#0E131F] border border-slate-800 px-3 py-2 flex justify-between text-[11px] text-slate-300">
           <span>{t.skills}: <strong className="text-cyan-400">{skills}</strong></span>
-          <span>{t.sync}: <strong className="text-emerald-400">{t.ok}</strong></span>
+          <span>GitHub: <strong className="text-emerald-400">{t.ok}</strong></span>
           <span className="text-amber-300 font-semibold">{isOwner ? t.owner : t.free}</span>
         </div>
       </div>
@@ -95,10 +102,27 @@ export function App() {
           <section className="rounded-2xl bg-[#0E131F] border border-emerald-500/30 p-4 space-y-3">
             <div className="flex justify-between items-center text-xs"><span className="text-emerald-400 font-semibold">{t.ver}</span><button onClick={() => playTTS()} className="px-2.5 py-1 rounded-lg bg-cyan-500/20 text-cyan-300 font-semibold">🔊 {t.tts}</button></div>
             <p className="text-sm text-slate-100 whitespace-pre-line">{answer}</p>
-            <button onClick={() => window.open('https://t.me' + encodeURIComponent(answer.slice(0, 200)))} className="w-full py-2 rounded-xl bg-slate-900 border border-cyan-500/30 text-xs text-cyan-300 font-semibold">{t.share}</button>
           </section>
         )}
       </main>
+      {modal === 'pro' && (
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#0E131F] border border-cyan-500/40 p-5 space-y-3">
+            <div className="flex justify-between items-center">
+              <h3 className="font-bold text-base text-amber-300">{isOwner ? '👑 Панель Владельца (Безлимит)' : '★ Veyloq PRO'}</h3>
+              <button onClick={() => setModal('none')} className="text-slate-400 text-lg">✕</button>
+            </div>
+            {isOwner ? (
+              <div className="text-xs space-y-2 text-slate-200">
+                <p>Ваш ID: <strong className="text-cyan-400">847972272</strong></p>
+                <p>Статус: <strong className="text-emerald-400">ВЛАДЕЛЕЦ ∞ — все функции PRO и генерации открыты бесплатно (0 ★).</strong></p>
+              </div>
+            ) : (
+              <p className="text-xs text-slate-300">Для покупки PRO-доступа за 100 ★ закройте это окно и нажмите кнопку «★ PRO» прямо в чате бота.</p>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
