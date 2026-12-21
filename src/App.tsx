@@ -13,7 +13,7 @@ export function App() {
   const [isRec, setIsRec] = useState(false);
   const [note, setNote] = useState('');
   const [answer, setAnswer] = useState('');
-  const = useState('');
+  const imgSt = useState(""); const image = imgSt[0]; const setImage = imgSt[1];
   const [skills, setSkills] = useState(1300);
   const [modal, setModal] = useState<'none' | 'admin' | 'pro'>('none');
   const [stats, setStats] = useState<any>({ users: 1, ids: [OWNER_ID], stars: 0, skills: 1300, price: '100', mode: 'open' });
