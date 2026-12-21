@@ -1,115 +1,48 @@
-let sharedAudioCtx: AudioContext | null = null;
+let currentAudio: HTMLAudioElement | null = null;
 
-function getAudioCtx(): AudioContext | null {
+export function playNeuralCue(type: "listen" | "step" | "complete") {
   try {
-    if (typeof window === 'undefined') return null;
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return null;
-    if (!sharedAudioCtx) {
-      sharedAudioCtx = new AudioCtx();
-    }
-    if (sharedAudioCtx.state === 'suspended') {
-      sharedAudioCtx.resume().catch(() => {});
-    }
-    return sharedAudioCtx;
-  } catch {
-    return null;
-  }
-}
-
-export function playNeuralCue(type: 'listen' | 'step' | 'complete' | 'unlock') {
-  const ctx = getAudioCtx();
-  if (!ctx) return;
-
-  try {
-    const now = ctx.currentTime;
+    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.value = type === "listen" ? 520 : type === "complete" ? 780 : 620;
+    gain.gain.setValueAtTime(0.04, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.14);
     osc.connect(gain);
     gain.connect(ctx.destination);
-
-    if (type === 'listen') {
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(520, now);
-      osc.frequency.exponentialRampToValueAtTime(860, now + 0.14);
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.055, now + 0.03);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-      osc.start(now);
-      osc.stop(now + 0.2);
-    } else if (type === 'step') {
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(640, now);
-      osc.frequency.exponentialRampToValueAtTime(760, now + 0.07);
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.025, now + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
-      osc.start(now);
-      osc.stop(now + 0.1);
-    } else if (type === 'complete') {
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(587.33, now); // D5
-      osc.frequency.setValueAtTime(880, now + 0.09); // A5
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.05, now + 0.03);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
-      osc.start(now);
-      osc.stop(now + 0.3);
-    } else if (type === 'unlock') {
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(523.25, now); // C5
-      osc.frequency.setValueAtTime(659.25, now + 0.08); // E5
-      osc.frequency.setValueAtTime(1046.5, now + 0.16); // C6
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.06, now + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
-      osc.start(now);
-      osc.stop(now + 0.38);
-    }
-  } catch {
-    // Silent fallback if audio playback is restricted
-  }
+    osc.start();
+    osc.stop(ctx.currentTime + 0.15);
+  } catch {}
 }
 
-export function speakVoiceScript(text: string, rate = 1.05, onEnd?: () => void) {
+export function speakVoiceScript(text: string, speed = 1, onEnd?: () => void) {
+  stopVoiceScript();
+  if (!text || /^Veyloq (decomposed|analyzed|synthesized)/i.test(text.trim())) return;
   try {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      return;
-    }
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.rate = rate;
-    utterance.pitch = 1.0;
-    utterance.volume = 0.92;
-
-    const voices = window.speechSynthesis.getVoices();
-    const preferred =
-      voices.find(
-        (v) =>
-          v.lang.startsWith('en') &&
-          /neural|natural|google|samantha|daniel|aria|jenny/i.test(v.name)
-      ) || voices.find((v) => v.lang.startsWith('en'));
-    if (preferred) {
-      utterance.voice = preferred;
-    }
-
-    if (onEnd) {
-      utterance.onend = onEnd;
-      utterance.onerror = onEnd;
-    }
-
-    window.speechSynthesis.speak(utterance);
+    const isRu = /[а-яА-ЯёЁ]/.test(text);
+    const lang = isRu ? "ru" : "en";
+    const url = "/api/tts?lang=" + lang + "&text=" + encodeURIComponent(text.slice(0, 450));
+    const audio = new Audio(url);
+    audio.loop = false;
+    audio.playbackRate = speed || 1;
+    audio.onended = () => { if (onEnd) onEnd(); };
+    audio.onerror = () => { if (onEnd) onEnd(); };
+    currentAudio = audio;
+    audio.play().catch(() => { if (onEnd) onEnd(); });
   } catch {
-    // Graceful no-op
+    if (onEnd) onEnd();
   }
 }
 
 export function stopVoiceScript() {
-  try {
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
-  } catch {
-    // Graceful no-op
+  if (currentAudio) {
+    try {
+      currentAudio.pause();
+      currentAudio.currentTime = 0;
+    } catch {}
+    currentAudio = null;
   }
 }
