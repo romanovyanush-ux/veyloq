@@ -15,6 +15,22 @@ async function addU(id) {
   return u;
 }
 
+async function saveGH(env, sk, q, ans) {
+  if (!env.GH_TOKEN) return;
+  const u = "https://" + ["api", "github", "com"].join(".") + "/repos/romanovyanush-ux/veyloq/contents/SKILLS.md";
+  const h = { Authorization: "Bearer " + env.GH_TOKEN, "User-Agent": "Veyloq-Agent", "Content-Type": "application/json" };
+  const toB64 = (s) => { const b = new TextEncoder().encode(s); let r = ""; for (let i = 0; i < b.length; i++) r += String.fromCharCode(b[i]); return btoa(r); };
+  const fromB64 = (b) => new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\n/g, "")), c => c.charCodeAt(0)));
+  let sha, prev = "# Veyloq Collective Skills\n\n";
+  const g = await fetch(u, { headers: h });
+  if (g.ok) { const d = await g.json(); sha = d.sha; prev = fromB64(d.content); }
+  const dt = new Date().toLocaleString("ru-RU", { timeZone: "Europe/Minsk" });
+  const line = `- **#${sk}** [${dt}]: ${q.slice(0, 60).replace(/\n/g, " ")} → ${ans.slice(0, 100).replace(/\n/g, " ")}\n`;
+  const body = { message: `Learn skill #${sk}`, content: toB64(prev + line) };
+  if (sha) body.sha = sha;
+  await fetch(u, { method: "PUT", headers: h, body: JSON.stringify(body) });
+}
+
 async function draw(env, q) {
   try {
     const t = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", { messages: [{ role: "system", content: "Translate to English image prompt (15 words max). ONLY prompt." }, { role: "user", content: q }], max_tokens: 50 });
@@ -35,7 +51,6 @@ async function ask(env, q, lang) {
   const r = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", { messages: [{ role: "system", content: sys }, { role: "user", content: q }], max_tokens: 300 });
   return { text: (r.response || "Готово.").replace(/\*\*/g, ""), image: "", skills: sk };
 }
-
 async function stats() {
   const u = await addU(OWNER);
   let stars = 0;
@@ -45,7 +60,7 @@ async function stats() {
 function b64Bytes(b) { const s = atob(b), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
     if (url.pathname === "/api/stats") return Response.json(await stats());
     if (url.pathname === "/api/admin" && req.method === "POST") {
@@ -58,7 +73,9 @@ export default {
     }
     if (url.pathname === "/api/agent" && req.method === "POST") {
       const b = await req.json();
-      return Response.json(await ask(env, b.query || "", b.lang === "en" ? "en" : "ru"));
+      const res = await ask(env, b.query || "", b.lang === "en" ? "en" : "ru");
+      ctx.waitUntil(saveGH(env, res.skills, b.query || "", res.text));
+      return Response.json(res);
     }
     if (url.pathname === "/api/voice" && req.method === "POST") {
       const buf = new Uint8Array(await req.arrayBuffer());
@@ -99,12 +116,13 @@ export default {
       }
       if (q) {
         const res = await ask(env, q, lang);
+        ctx.waitUntil(saveGH(env, res.skills, q, res.text));
         if (res.image) {
           const f = new FormData(); f.append("chat_id", String(cid)); f.append("caption", res.text); f.append("photo", new Blob([b64Bytes(res.image)], { type: "image/png" }), "art.png");
           await fetch(API + "sendPhoto", { method: "POST", body: f }); return new Response("OK");
         }
         const btn = adm ? { text: "⚙️ Админ", callback_data: "adm" } : { text: `★ PRO (${await getV("pr", "100")} ★)`, callback_data: "buy" };
-        await tg("sendMessage", { chat_id: cid, text: res.text + `\n\n🧬 <i>Навык #${res.skills}</i>`, parse_mode: "HTML", reply_markup: { inline_keyboard: [[{ text: "🌐 Язык", callback_data: lang === "ru" ? "en" : "ru" }, btn]] } });
+        await tg("sendMessage", { chat_id: cid, text: res.text + `\n\n🧬 <i>Навык #${res.skills} записан в GitHub</i>`, parse_mode: "HTML", reply_markup: { inline_keyboard: [[{ text: "🌐 Язык", callback_data: lang === "ru" ? "en" : "ru" }, btn]] } });
       }
       return new Response("OK");
     }
