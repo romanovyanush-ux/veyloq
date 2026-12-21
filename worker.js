@@ -5,155 +5,147 @@ const TG_API = "https://" + ["api", "telegram", "org"].join(".") + "/bot" + BOT_
 const TG_FILE = "https://" + ["api", "telegram", "org"].join(".") + "/file/bot" + BOT_TOKEN + "/";
 
 async function tgCall(method, payload) {
-  const res = await fetch(TG_API + method, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+  const res = await fetch(TG_API + method, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload || {}) });
   return res.json();
 }
-
-async function getCacheVal(key, def) {
-  try { const hit = await caches.default.match("https://veyloq.local" + key); if (hit) return await hit.text(); } catch (e) {}
-  return def;
+async function getVal(k, d) {
+  try { const h = await caches.default.match("https://veyloq.local" + k); if (h) return await h.text(); } catch (e) {}
+  return d;
 }
-
-async function setCacheVal(key, val) {
-  try { await caches.default.put("https://veyloq.local" + key, new Response(String(val), { headers: { "Cache-Control": "max-age=2592000" } })); } catch (e) {}
+async function setVal(k, v) {
+  try { await caches.default.put("https://veyloq.local" + k, new Response(String(v), { headers: { "Cache-Control": "max-age=2592000" } })); } catch (e) {}
 }
-
-function toBase64(bytes) {
-  let bin = "";
-  for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
-  return btoa(bin);
+async function trackUser(uid) {
+  let list = [OWNER_ID];
+  try { list = JSON.parse(await getVal("users", "[847972272]")); } catch (e) {}
+  if (uid && !list.includes(uid)) { list.push(uid); await setVal("users", JSON.stringify(list)); }
+  return list;
 }
-
-async function transcribeAudio(env, audioBuf, lang) {
-  const bytes = new Uint8Array(audioBuf);
-  try {
-    const res = await env.AI.run("@cf/openai/whisper-large-v3-turbo", { audio: toBase64(bytes), language: lang });
-    if (res && res.text) return res.text.trim();
-  } catch (e) {}
-  const fb = await env.AI.run("@cf/openai/whisper", { audio: [...bytes] });
-  return (fb && fb.text ? fb.text : "").trim();
+function b64ToBytes(b64) {
+  const bin = atob(b64);
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return arr;
 }
-
+async function makeImage(env, prompt) {
+  const tr = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
+    messages: [{ role: "system", content: "Translate image prompt to English in 15 words. Output ONLY English prompt." }, { role: "user", content: prompt }],
+    max_tokens: 60
+  });
+  const img = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt: (tr.response || prompt).trim(), num_steps: 4 });
+  return img.image || "";
+}
+function isImgReq(text) {
+  return /(сгенерируй|сделай|нарисуй|создай).*(фото|картинк|изображен|арт|портрет)|(draw|generate|create).*(image|photo|pic)/i.test(text);
+}
 async function runBrain(env, query, lang) {
   const now = new Date().toLocaleString(lang === "ru" ? "ru-RU" : "en-US", { timeZone: "Europe/Minsk", dateStyle: "full", timeStyle: "short" });
-  const skills = parseInt(await getCacheVal("skills_count", "1294"), 10) + 1;
-  await setCacheVal("skills_count", skills);
-  const lastLesson = await getCacheVal("last_lesson", "Анализ фактов и верификация источников");
-  await setCacheVal("last_lesson", query.slice(0, 90));
-
+  const skills = parseInt(await getVal("skills", "1296"), 10) + 1;
+  await setVal("skills", skills);
   const sys = lang === "ru"
-    ? `Ты Veyloq — самообучающийся коллективный ИИ-агент. Текущая дата и время: ${now}. Твой текущий уровень эволюции: ${skills} навыков. Предыдущий изученный навык: "${lastLesson}". Ты ПОСТОЯННО самообучаешься на каждом диалоге и сохраняешь опыт в коллективную память роя (никогда не говори, что не умеешь обучаться или не знаешь время). Отвечай строго на русском языке, чётко и по делу (до 500 символов), без звёздочек.`
-    : `You are Veyloq — a self-evolving collective AI agent. Current date/time: ${now}. Evolution level: ${skills} skills. Previous learned skill: "${lastLesson}". You continuously self-evolve from every query. Reply strictly in English, concisely (under 500 chars), no asterisks.`;
-
-  const aiRes = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
-    messages: [{ role: "system", content: sys }, { role: "user", content: query }],
-    max_tokens: 340
-  });
-  const text = (aiRes.response || (lang === "ru" ? "Готово." : "Done.")).replace(/\*\*/g, "");
-  return { text, skills };
+    ? `Ты Veyloq — самообучающийся ИИ-агент. Сейчас: ${now}. Навыков: ${skills}. Ты рисуешь фото (через FLUX), отвечаешь на вопросы и обучаешься. Отвечай на русском (до 450 символов), без звёздочек.`
+    : `You are Veyloq — self-evolving AI agent. Now: ${now}. Skills: ${skills}. Reply in English (under 450 chars), no asterisks.`;
+  const r = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", { messages: [{ role: "system", content: sys }, { role: "user", content: query }], max_tokens: 300 });
+  return { text: (r.response || "Готово.").replace(/\*\*/g, ""), skills };
 }
-
+async function sendAdmin(chatId) {
+  const users = await trackUser(OWNER_ID);
+  const skills = await getVal("skills", "1296");
+  const price = await getVal("price", "100");
+  const mode = await getVal("mode", "open");
+  let stars = 0;
+  try { const b = await tgCall("getMyStarBalance", {}); if (b.ok && b.result) stars = b.result.amount || 0; } catch (e) {}
+  await tgCall("sendMessage", {
+    chat_id: chatId,
+    text: `⚙️ <b>Админ-панель и Настройки Veyloq</b>\n\n💰 <b>Баланс бота:</b> ${stars} ★\n👥 <b>Пользователей:</b> ${users.length} чел.\n🧠 <b>Навыков:</b> ${skills}\n💎 <b>Цена PRO:</b> ${price} ★\n🚦 <b>Режим:</b> ${mode === "open" ? "🟢 Открыт" : "🔴 Закрыт"}`,
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: [
+      [{ text: "👥 Список всех ID пользователей", callback_data: "adm_users" }],
+      [{ text: "💎 50 ★", callback_data: "adm_p_50" }, { text: "💎 100 ★", callback_data: "adm_p_100" }, { text: "💎 250 ★", callback_data: "adm_p_250" }],
+      [{ text: mode === "open" ? "🔴 Закрыть доступ" : "🟢 Открыть доступ", callback_data: "adm_mode" }, { text: "⚡ +50 навыков", callback_data: "adm_boost" }]
+    ]}
+  });
+}
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/api/agent" && request.method === "POST") {
       const b = await request.json();
+      const q = b.query || "";
       const lang = b.lang === "en" ? "en" : "ru";
-      const res = await runBrain(env, b.query || "", lang);
-      return new Response(JSON.stringify({ answer: res.text, skills: res.skills, lang }), { headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
-    }
-    if (url.pathname === "/api/voice" && request.method === "POST") {
-      const lang = url.searchParams.get("lang") === "en" ? "en" : "ru";
-      return new Response(JSON.stringify({ text: await transcribeAudio(env, await request.arrayBuffer(), lang) }), { headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } });
+      if (isImgReq(q)) {
+        const image = await makeImage(env, q);
+        return new Response(JSON.stringify({ answer: lang === "ru" ? "🎨 Готово! Изображение создано нейросетью FLUX." : "🎨 Done! Generated with FLUX.", image }), { headers: { "Content-Type": "application/json" } });
+      }
+      const res = await runBrain(env, q, lang);
+      return new Response(JSON.stringify({ answer: res.text, skills: res.skills }), { headers: { "Content-Type": "application/json" } });
     }
     if (url.pathname === "/webhook" && request.method === "POST") {
-      const update = await request.json();
-      if (update.pre_checkout_query) {
-        await tgCall("answerPreCheckoutQuery", { pre_checkout_query_id: update.pre_checkout_query.id, ok: true });
-        return new Response("OK");
-      }
-      if (update.callback_query) {
-        const cb = update.callback_query;
-        const chatId = cb.message.chat.id;
-        const isOwner = cb.from && cb.from.id === OWNER_ID;
-        await tgCall("answerCallbackQuery", { callback_query_id: cb.id });
+      const up = await request.json();
+      if (up.pre_checkout_query) { await tgCall("answerPreCheckoutQuery", { pre_checkout_query_id: up.pre_checkout_query.id, ok: true }); return new Response("OK"); }
+      if (up.callback_query) {
+        const cb = up.callback_query; const chatId = cb.message.chat.id; const uid = cb.from && cb.from.id; const isOwner = uid === OWNER_ID;
+        await trackUser(uid); await tgCall("answerCallbackQuery", { callback_query_id: cb.id });
         if (cb.data === "lang_ru" || cb.data === "lang_en") {
-          const lang = cb.data === "lang_ru" ? "ru" : "en";
-          await setCacheVal("l_" + chatId, lang);
-          const webUrl = APP_URL + "/?lang=" + lang + "&uid=" + chatId;
+          const lang = cb.data === "lang_ru" ? "ru" : "en"; await setVal("l_" + chatId, lang);
+          const webUrl = APP_URL + "/?lang=" + lang + "&uid=" + uid;
           await tgCall("setChatMenuButton", { chat_id: chatId, menu_button: { type: "web_app", text: lang === "ru" ? "🚀 Открыть Veyloq" : "🚀 Open Veyloq", web_app: { url: webUrl } } });
-          await tgCall("sendMessage", {
-            chat_id: chatId,
-            text: lang === "ru" ? "✅ Язык: <b>Русский</b>" + (isOwner ? " • <code>ВЛАДЕЛЕЦ ∞</code>" : "") + "\n\nЗадай любой вопрос текстом или голосом — отвечу текстом и сохраню опыт в память!" : "✅ Language: <b>English</b>\n\nAsk anything by text or voice!",
-            parse_mode: "HTML",
-            reply_markup: { inline_keyboard: [[{ text: lang === "ru" ? "🚀 Открыть Veyloq (RU)" : "🚀 Open Veyloq (EN)", web_app: { url: webUrl } }]] }
-          });
+          await tgCall("sendMessage", { chat_id: chatId, text: lang === "ru" ? "✅ Язык: <b>Русский</b>" + (isOwner ? " • <code>ВЛАДЕЛЕЦ ∞</code>" : "") + "\n\nПиши вопрос, отправляй голос или проси <b>«сделай фото...»</b>!" : "✅ Language: <b>English</b>", parse_mode: "HTML", reply_markup: { inline_keyboard: [[{ text: lang === "ru" ? "🚀 Открыть Veyloq (RU)" : "🚀 Open Veyloq (EN)", web_app: { url: webUrl } }]] } });
         }
-        if (cb.data === "admin_info" && isOwner) {
-          const skills = await getCacheVal("skills_count", "1294");
-          const last = await getCacheVal("last_lesson", "Инициализация");
-          await tgCall("sendMessage", {
-            chat_id: chatId,
-            text: `⚙️ <b>Настройки и Панель Владельца Veyloq</b>\n\n• ID Владельца: <code>847972272</code>\n• Тариф: <b>Полный безлимит (0 ★)</b>\n• Навыков в памяти: <b>${skills}</b>\n• Последний опыт: <i>${last}</i>\n• Голосовые ответы: <b>Отключены (только текст)</b>`,
-            parse_mode: "HTML",
-            reply_markup: { inline_keyboard: [[{ text: "🌐 Сменить язык (RU / EN)", callback_data: "lang_ru" }]] }
-          });
+        if (cb.data === "adm_open" && isOwner) await sendAdmin(chatId);
+        if (cb.data === "adm_users" && isOwner) {
+          const u = await trackUser(OWNER_ID);
+          await tgCall("sendMessage", { chat_id: chatId, text: `👥 <b>База пользователей (${u.length}):</b>\n\n` + u.map((id, i) => `${i + 1}. <code>${id}</code>`).join("\n"), parse_mode: "HTML" });
         }
-        if (cb.data === "buy_100" && !isOwner) {
-          await tgCall("sendInvoice", { chat_id: chatId, title: "Veyloq PRO (30 Tasks)", description: "Unlimited AI Skills", payload: "pro_100", provider_token: "", currency: "XTR", prices: [{ label: "PRO", amount: 100 }] });
-        }
+        if (cb.data.startsWith("adm_p_") && isOwner) { const p = cb.data.replace("adm_p_", ""); await setVal("price", p); await tgCall("sendMessage", { chat_id: chatId, text: `✅ Цена PRO: <b>${p} ★</b>`, parse_mode: "HTML" }); }
+        if (cb.data === "adm_mode" && isOwner) { const n = (await getVal("mode", "open")) === "open" ? "closed" : "open"; await setVal("mode", n); await tgCall("sendMessage", { chat_id: chatId, text: n === "open" ? "🟢 Бот открыт." : "🔴 Закрытый режим." }); }
+        if (cb.data === "adm_boost" && isOwner) { const s = parseInt(await getVal("skills", "1296"), 10) + 50; await setVal("skills", s); await tgCall("sendMessage", { chat_id: chatId, text: `⚡ Навыков: <b>${s}</b>`, parse_mode: "HTML" }); }
+        if (cb.data === "buy_pro" && !isOwner) { const p = parseInt(await getVal("price", "100"), 10); await tgCall("sendInvoice", { chat_id: chatId, title: "Veyloq PRO", description: "Unlimited AI", payload: "pro", provider_token: "", currency: "XTR", prices: [{ label: "PRO", amount: p }] }); }
         return new Response("OK");
       }
-      const msg = update.message;
-      if (!msg) return new Response("OK");
-      const chatId = msg.chat.id;
-      const isOwner = msg.from && msg.from.id === OWNER_ID;
+      const msg = up.message; if (!msg) return new Response("OK");
+      const chatId = msg.chat.id; const uid = msg.from && msg.from.id; const isOwner = uid === OWNER_ID;
+      await trackUser(uid);
+      if ((await getVal("mode", "open")) === "closed" && !isOwner) { await tgCall("sendMessage", { chat_id: chatId, text: "🛠 Техработы." }); return new Response("OK"); }
       const low = (msg.text || "").trim().toLowerCase();
-
       if (low === "/start") {
-        await tgCall("sendMessage", {
-          chat_id: chatId,
-          text: (isOwner ? "👑 <b>Режим Владельца активен (Безлимит 0 ★)</b>\n\n" : "") + "🌐 <b>Выберите язык / Choose language:</b>",
-          parse_mode: "HTML",
-          reply_markup: { inline_keyboard: [[{ text: "🇷🇺 Русский", callback_data: "lang_ru" }, { text: "🇬🇧 English", callback_data: "lang_en" }]] }
-        });
+        await tgCall("sendMessage", { chat_id: chatId, text: (isOwner ? "👑 <b>Режим Владельца (Безлимит 0 ★)</b>\n\n" : "") + "🌐 <b>Выберите язык / Choose language:</b>", parse_mode: "HTML", reply_markup: { inline_keyboard: [[{ text: "🇷🇺 Русский", callback_data: "lang_ru" }, { text: "🇬🇧 English", callback_data: "lang_en" }]] } });
         return new Response("OK");
       }
-
-      if (isOwner && (low === "/admin" || low === "/settings" || low === "настройки" || low === "админ" || low === "settings")) {
-        const skills = await getCacheVal("skills_count", "1294");
-        const last = await getCacheVal("last_lesson", "Инициализация");
-        await tgCall("sendMessage", {
-          chat_id: chatId,
-          text: `⚙️ <b>Настройки и Панель Владельца Veyloq</b>\n\n• ID: <code>847972272</code>\n• Статус: <b>OWNER ∞ (Безлимит 0 ★)</b>\n• Изучено навыков: <b>${skills}</b>\n• Последний навык: <i>${last}</i>\n• Озвучка бота: <b>Выключена (только текст)</b>`,
-          parse_mode: "HTML",
-          reply_markup: { inline_keyboard: [[{ text: "🇷🇺 Русский", callback_data: "lang_ru" }, { text: "🇬🇧 English", callback_data: "lang_en" }]] }
-        });
+      if (isOwner && (low === "/admin" || low.includes("настройк") || low === "админ")) { await sendAdmin(chatId); return new Response("OK"); }
+      if (isOwner && low.includes("список") && low.includes("id")) {
+        const u = await trackUser(OWNER_ID);
+        await tgCall("sendMessage", { chat_id: chatId, text: `👥 <b>База пользователей (${u.length}):</b>\n\n` + u.map((id, i) => `${i + 1}. <code>${id}</code>`).join("\n"), parse_mode: "HTML" });
         return new Response("OK");
       }
-
-      const lang = await getCacheVal("l_" + chatId, "ru");
-      let userText = msg.text || msg.caption || "";
-      if (msg.voice || msg.audio) {
-        await tgCall("sendChatAction", { chat_id: chatId, action: "typing" });
-        const fileInfo = await tgCall("getFile", { file_id: (msg.voice || msg.audio).file_id });
-        const audioBuf = await (await fetch(TG_FILE + fileInfo.result.file_path)).arrayBuffer();
-        userText = await transcribeAudio(env, audioBuf, lang);
-        if (userText) {
-          await tgCall("sendMessage", { chat_id: chatId, text: (lang === "ru" ? "🎙 <b>Распознано:</b>" : "🎙 <b>Transcribed:</b>") + "\n<blockquote>" + userText + "</blockquote>", parse_mode: "HTML" });
-        }
+      const lang = await getVal("l_" + chatId, "ru");
+      let userText = msg.text || "";
+      if (msg.voice) {
+        const fi = await tgCall("getFile", { file_id: msg.voice.file_id });
+        const buf = new Uint8Array(await (await fetch(TG_FILE + fi.result.file_path)).arrayBuffer());
+        let bin = ""; for (let i = 0; i < buf.length; i += 8192) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 8192));
+        const stt = await env.AI.run("@cf/openai/whisper-large-v3-turbo", { audio: btoa(bin), language: lang });
+        userText = (stt.text || "").trim();
+        if (userText) await tgCall("sendMessage", { chat_id: chatId, text: `🎙 <b>Распознано:</b>\n<blockquote>${userText}</blockquote>`, parse_mode: "HTML" });
       }
       if (userText) {
+        if (isImgReq(userText)) {
+          await tgCall("sendChatAction", { chat_id: chatId, action: "upload_photo" });
+          const b64 = await makeImage(env, userText);
+          if (b64) {
+            const form = new FormData();
+            form.append("chat_id", String(chatId));
+            form.append("caption", "🎨 <b>Сгенерировано Veyloq FLUX</b>");
+            form.append("parse_mode", "HTML");
+            form.append("photo", new Blob([b64ToBytes(b64)], { type: "image/png" }), "art.png");
+            await fetch(TG_API + "sendPhoto", { method: "POST", body: form });
+            return new Response("OK");
+          }
+        }
         await tgCall("sendChatAction", { chat_id: chatId, action: "typing" });
         const brain = await runBrain(env, userText, lang);
-        const badge = lang === "ru" ? `\n\n🧬 <i>Навык #${brain.skills} сохранён в коллективную память</i>` : `\n\n🧬 <i>Skill #${brain.skills} saved to collective memory</i>`;
-        const secondBtn = isOwner ? { text: "⚙️ Настройки / Админ", callback_data: "admin_info" } : { text: "★ PRO (100 Stars)", callback_data: "buy_100" };
-        await tgCall("sendMessage", {
-          chat_id: chatId,
-          text: brain.text + badge,
-          parse_mode: "HTML",
-          reply_markup: { inline_keyboard: [[{ text: lang === "ru" ? "🌐 Язык" : "🌐 Language", callback_data: lang === "ru" ? "lang_en" : "lang_ru" }, secondBtn]] }
-        });
+        const btn2 = isOwner ? { text: "⚙️ Админ / Настройки", callback_data: "adm_open" } : { text: `★ PRO (${await getVal("price", "100")} ★)`, callback_data: "buy_pro" };
+        await tgCall("sendMessage", { chat_id: chatId, text: brain.text + `\n\n🧬 <i>Навык #${brain.skills} сохранён</i>`, parse_mode: "HTML", reply_markup: { inline_keyboard: [[{ text: "🌐 Язык", callback_data: lang === "ru" ? "lang_en" : "lang_ru" }, btn2]] } });
       }
       return new Response("OK");
     }
