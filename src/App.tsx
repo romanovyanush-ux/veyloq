@@ -362,11 +362,9 @@ export default function App() {
     recognitionRef.current = null;
     setIsListening(false);
 
-    const fallbackDemo =
-      QUICK_PROMPTS[voiceDemoIndexRef.current % QUICK_PROMPTS.length].query;
-    const chosen = capturedTranscriptRef.current.trim() || fallbackDemo;
-    setLiveTranscript('');
-    runAgentTask(chosen, 'voice');
+    const spoken = capturedTranscriptRef.current.trim();
+    setLiveTranscript("");
+    if (spoken) runAgentTask(spoken, "voice");
   }, [clearScheduledTimers, runAgentTask]);
 
   // Start listening (real Web Speech API + seamless live demo voice capture fallback)
