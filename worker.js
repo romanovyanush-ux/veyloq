@@ -1,157 +1,113 @@
-const BOT_TOKEN = "9106709976:AAH4tY4VwwPBqbgbqGekeBPdS6FK-CVM7BA";
-const OWNER_ID = 847972272;
-const APP_URL = "https://" + ["veyloq", "romanovyanush", "workers", "dev"].join(".");
-const TG_API = "https://" + ["api", "telegram", "org"].join(".") + "/bot" + BOT_TOKEN + "/";
-const TG_FILE = "https://" + ["api", "telegram", "org"].join(".") + "/file/bot" + BOT_TOKEN + "/";
+const TOKEN = "9106709976:AAH4tY4VwwPBqbgbqGekeBPdS6FK-CVM7BA";
+const OWNER = 847972272;
+const APP = "https://" + ["veyloq", "romanovyanush", "workers", "dev"].join(".");
+const API = "https://" + ["api", "telegram", "org"].join(".") + "/bot" + TOKEN + "/";
+const FILE = "https://" + ["api", "telegram", "org"].join(".") + "/file/bot" + TOKEN + "/";
 
-async function tgCall(method, payload) {
-  const r = await fetch(TG_API + method, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload || {}) });
-  return r.json();
+const tg = (m, b) => fetch(API + m, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b || {}) }).then(r => r.json());
+const getV = async (k, d) => { try { const h = await caches.default.match("https://v.local" + k); return h ? await h.text() : d; } catch { return d; } };
+const setV = async (k, v) => { try { await caches.default.put("https://v.local" + k, new Response(String(v), { headers: { "Cache-Control": "max-age=2592000" } })); } catch {} };
+
+async function addU(id) {
+  let u = [OWNER];
+  try { u = JSON.parse(await getV("u", "[847972272]")); } catch {}
+  if (id && !u.includes(id)) { u.push(id); await setV("u", JSON.stringify(u)); }
+  return u;
 }
-async function getVal(k, d) {
-  try { const h = await caches.default.match("https://v.local" + k); if (h) return await h.text(); } catch {}
-  return d;
-}
-async function setVal(k, v) {
-  try { await caches.default.put("https://v.local" + k, new Response(String(v), { headers: { "Cache-Control": "max-age=2592000" } })); } catch {}
-}
-async function trackUser(uid) {
-  let list = [OWNER_ID];
-  try { list = JSON.parse(await getVal("users", "[847972272]")); } catch {}
-  if (uid && !list.includes(uid)) { list.push(uid); await setVal("users", JSON.stringify(list)); }
-  return list;
-}
-async function makeFluxImage(env, prompt) {
+
+async function draw(env, q) {
   try {
-    const tr = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
-      messages: [{ role: "system", content: "Write a vivid English image prompt (max 20 words) for this request. Output ONLY the prompt." }, { role: "user", content: prompt }],
-      max_tokens: 60
-    });
-    const img = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt: (tr.response || prompt).trim(), num_steps: 4 });
-    return img && img.image ? img.image : "";
+    const t = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", { messages: [{ role: "system", content: "Translate to English image prompt (15 words max). ONLY prompt." }, { role: "user", content: q }], max_tokens: 50 });
+    const img = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt: (t.response || q).trim(), num_steps: 4 });
+    return img?.image || "";
   } catch { return ""; }
 }
-async function runBrain(env, chatId, query, lang) {
-  const now = new Date().toLocaleString(lang === "ru" ? "ru-RU" : "en-US", { timeZone: "Europe/Minsk", dateStyle: "full", timeStyle: "short" });
-  const skills = parseInt(await getVal("skills", "1300"), 10) + 1;
-  await setVal("skills", skills);
-  let hist = [];
-  try { hist = JSON.parse(await getVal("h_" + chatId, "[]")); } catch {}
-  const sys = lang === "ru"
-    ? `Ты Veyloq — самообучающийся ИИ-агент. Сейчас: ${now}. Навыков: ${skills}. Если пользователь просит нарисовать, сделать или прислать любое фото/картинку/машинку/кота/логотип (даже одним словом по контексту диалога), ответь СТРОГО одной строкой вида: [DRAW: подробное описание картинки на английском]. Иначе отвечай кратко на русском (до 450 символов), без звёздочек.`
-    : `You are Veyloq — self-evolving AI agent. Now: ${now}. Skills: ${skills}. If the user asks to generate/draw/send any photo or image, reply STRICTLY with: [DRAW: detailed English prompt]. Otherwise answer concisely in English (under 450 chars), no asterisks.`;
-  const messages = [{ role: "system", content: sys }, ...hist.slice(-4), { role: "user", content: query }];
-  const r = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", { messages, max_tokens: 300 });
-  const reply = (r.response || "Готово.").replace(/\*\*/g, "").trim();
-  const drawMatch = reply.match(/\[DRAW:\s*([^\]]+)\]/i);
-  if (drawMatch) {
-    const image = await makeFluxImage(env, drawMatch[1]);
-    hist.push({ role: "user", content: query }, { role: "assistant", content: "Сгенерировал изображение: " + drawMatch[1] });
-    await setVal("h_" + chatId, JSON.stringify(hist.slice(-6)));
-    return { text: lang === "ru" ? "🎨 Готово! Сгенерировано нейросетью FLUX." : "🎨 Generated with FLUX.", image, skills };
+
+async function ask(env, q, lang) {
+  const now = new Date().toLocaleString(lang === "en" ? "en-US" : "ru-RU", { timeZone: "Europe/Minsk", dateStyle: "short", timeStyle: "short" });
+  const sk = parseInt(await getV("sk", "1300"), 10) + 1;
+  await setV("sk", sk);
+  if (/(сделай|нарисуй|сгенерируй|создай|фото|картинк|draw|image|photo|pic)/i.test(q)) {
+    const image = await draw(env, q);
+    if (image) return { text: lang === "en" ? "🎨 Generated with FLUX" : "🎨 Готово! Сгенерировано через FLUX", image, skills: sk };
   }
-  hist.push({ role: "user", content: query }, { role: "assistant", content: reply });
-  await setVal("h_" + chatId, JSON.stringify(hist.slice(-6)));
-  return { text: reply, image: "", skills };
+  const sys = lang === "en" ? `You are Veyloq AI agent. Time: ${now}. Skills: ${sk}. Reply concisely in English.` : `Ты Veyloq — коллективный ИИ-агент. Время: ${now}. Навыков: ${sk}. Отвечай чётко на русском (до 450 символов), без звёздочек.`;
+  const r = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", { messages: [{ role: "system", content: sys }, { role: "user", content: q }], max_tokens: 300 });
+  return { text: (r.response || "Готово.").replace(/\*\*/g, ""), image: "", skills: sk };
 }
-function b64ToBytes(b64) {
-  const bin = atob(b64), arr = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-  return arr;
-}
-async function getStats() {
-  const users = await trackUser(OWNER_ID);
+
+async function stats() {
+  const u = await addU(OWNER);
   let stars = 0;
-  try { const b = await tgCall("getMyStarBalance", {}); if (b.ok && b.result) stars = b.result.amount || 0; } catch {}
-  return { users: users.length, ids: users, stars, skills: await getVal("skills", "1300"), price: await getVal("price", "100"), mode: await getVal("mode", "open") };
+  try { const b = await tg("getMyStarBalance"); if (b.ok) stars = b.result?.amount || 0; } catch {}
+  return { users: u.length, ids: u, stars, skills: await getV("sk", "1300"), price: await getV("pr", "100"), mode: await getV("md", "open") };
 }
-async function sendAdmin(chatId) {
-  const s = await getStats();
-  await tgCall("sendMessage", {
-    chat_id: chatId,
-    text: `⚙️ <b>Админ-панель Veyloq</b>\n\n💰 <b>Баланс бота:</b> ${s.stars} ★\n👥 <b>Пользователей:</b> ${s.users} чел.\n🧠 <b>Навыков:</b> ${s.skills}\n💎 <b>Цена PRO:</b> ${s.price} ★\n🚦 <b>Режим:</b> ${s.mode === "open" ? "🟢 Открыт" : "🔴 Закрыт"}`,
-    parse_mode: "HTML",
-    reply_markup: { inline_keyboard: [
-      [{ text: "👥 Список всех ID", callback_data: "adm_users" }],
-      [{ text: "💎 50 ★", callback_data: "adm_p_50" }, { text: "💎 100 ★", callback_data: "adm_p_100" }, { text: "💎 250 ★", callback_data: "adm_p_250" }],
-      [{ text: s.mode === "open" ? "🔴 Закрыть доступ" : "🟢 Открыть доступ", callback_data: "adm_mode" }, { text: "⚡ +50 навыков", callback_data: "adm_boost" }]
-    ]}
-  });
-}
+function b64Bytes(b) { const s = atob(b), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }
+
 export default {
-  async fetch(request, env) {
-    const url = new URL(request.url);
-    if (url.pathname === "/api/stats") return new Response(JSON.stringify(await getStats()), { headers: { "Content-Type": "application/json" } });
-    if (url.pathname === "/api/admin" && request.method === "POST") {
-      const b = await request.json();
-      if (b.uid !== OWNER_ID) return new Response("Forbidden", { status: 403 });
-      if (b.price) await setVal("price", b.price);
-      if (b.toggleMode) await setVal("mode", (await getVal("mode", "open")) === "open" ? "closed" : "open");
-      if (b.boost) await setVal("skills", parseInt(await getVal("skills", "1300"), 10) + 50);
-      return new Response(JSON.stringify(await getStats()), { headers: { "Content-Type": "application/json" } });
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    if (url.pathname === "/api/stats") return Response.json(await stats());
+    if (url.pathname === "/api/admin" && req.method === "POST") {
+      const b = await req.json();
+      if (b.uid !== OWNER) return new Response("403", { status: 403 });
+      if (b.price) await setV("pr", b.price);
+      if (b.toggleMode) await setV("md", (await getV("md", "open")) === "open" ? "closed" : "open");
+      if (b.boost) await setV("sk", parseInt(await getV("sk", "1300"), 10) + 50);
+      return Response.json(await stats());
     }
-    if (url.pathname === "/api/agent" && request.method === "POST") {
-      const b = await request.json();
-      return new Response(JSON.stringify(await runBrain(env, b.uid || "web", b.query || "", b.lang === "en" ? "en" : "ru")), { headers: { "Content-Type": "application/json" } });
+    if (url.pathname === "/api/agent" && req.method === "POST") {
+      const b = await req.json();
+      return Response.json(await ask(env, b.query || "", b.lang === "en" ? "en" : "ru"));
     }
-    if (url.pathname === "/api/voice" && request.method === "POST") {
-      const buf = new Uint8Array(await request.arrayBuffer());
+    if (url.pathname === "/api/voice" && req.method === "POST") {
+      const buf = new Uint8Array(await req.arrayBuffer());
       let bin = ""; for (let i = 0; i < buf.length; i += 8192) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 8192));
       const stt = await env.AI.run("@cf/openai/whisper-large-v3-turbo", { audio: btoa(bin), language: url.searchParams.get("lang") === "en" ? "en" : "ru" });
-      return new Response(JSON.stringify({ text: (stt.text || "").trim() }), { headers: { "Content-Type": "application/json" } });
+      return Response.json({ text: (stt.text || "").trim() });
     }
-    if (url.pathname === "/webhook" && request.method === "POST") {
-      const up = await request.json();
-      if (up.pre_checkout_query) { await tgCall("answerPreCheckoutQuery", { pre_checkout_query_id: up.pre_checkout_query.id, ok: true }); return new Response("OK"); }
+    if (url.pathname === "/webhook" && req.method === "POST") {
+      const up = await req.json();
+      if (up.pre_checkout_query) { await tg("answerPreCheckoutQuery", { pre_checkout_query_id: up.pre_checkout_query.id, ok: true }); return new Response("OK"); }
       if (up.callback_query) {
-        const cb = up.callback_query, chatId = cb.message.chat.id, uid = cb.from?.id, isOwner = uid === OWNER_ID;
-        await trackUser(uid); await tgCall("answerCallbackQuery", { callback_query_id: cb.id });
-        if (cb.data === "lang_ru" || cb.data === "lang_en") {
-          const lang = cb.data === "lang_ru" ? "ru" : "en", webUrl = `${APP_URL}/?lang=${lang}&uid=${uid}`;
-          await setVal("l_" + chatId, lang);
-          await tgCall("setChatMenuButton", { chat_id: chatId, menu_button: { type: "web_app", text: lang === "ru" ? "🚀 Открыть Veyloq" : "🚀 Open Veyloq", web_app: { url: webUrl } } });
-          await tgCall("sendMessage", { chat_id: chatId, text: lang === "ru" ? `✅ Язык: <b>Русский</b>${isOwner ? " • <code>ВЛАДЕЛЕЦ ∞</code>" : ""}\n\nЗадай вопрос или попроси <b>«сделай фото...»</b>!` : "✅ Language: <b>English</b>", parse_mode: "HTML", reply_markup: { inline_keyboard: [[{ text: lang === "ru" ? "🚀 Открыть Veyloq (RU)" : "🚀 Open Veyloq (EN)", web_app: { url: webUrl } }]] } });
+        const cb = up.callback_query, cid = cb.message.chat.id, uid = cb.from?.id, adm = uid === OWNER;
+        await addU(uid); await tg("answerCallbackQuery", { callback_query_id: cb.id });
+        if (cb.data === "ru" || cb.data === "en") {
+          await setV("l_" + cid, cb.data);
+          const w = `${APP}/?lang=${cb.data}&uid=${uid}`;
+          await tg("setChatMenuButton", { chat_id: cid, menu_button: { type: "web_app", text: cb.data === "ru" ? "🚀 Открыть Veyloq" : "🚀 Open Veyloq", web_app: { url: w } } });
+          await tg("sendMessage", { chat_id: cid, text: cb.data === "ru" ? "✅ Язык: <b>Русский</b>\nНапиши вопрос или «сделай фото кота»!" : "✅ Language: <b>English</b>", parse_mode: "HTML", reply_markup: { inline_keyboard: [[{ text: "🚀 Veyloq", web_app: { url: w } }]] } });
         }
-        if (cb.data === "adm_open" && isOwner) await sendAdmin(chatId);
-        if (cb.data === "adm_users" && isOwner) { const u = await trackUser(OWNER_ID); await tgCall("sendMessage", { chat_id: chatId, text: `👥 <b>База ID (${u.length}):</b>\n\n` + u.map((id, i) => `${i + 1}. <code>${id}</code>`).join("\n"), parse_mode: "HTML" }); }
-        if (cb.data.startsWith("adm_p_") && isOwner) { const p = cb.data.replace("adm_p_", ""); await setVal("price", p); await tgCall("sendMessage", { chat_id: chatId, text: `✅ Цена PRO: <b>${p} ★</b>`, parse_mode: "HTML" }); }
-        if (cb.data === "adm_mode" && isOwner) { const n = (await getVal("mode", "open")) === "open" ? "closed" : "open"; await setVal("mode", n); await tgCall("sendMessage", { chat_id: chatId, text: n === "open" ? "🟢 Открыт для всех." : "🔴 Закрытый режим." }); }
-        if (cb.data === "adm_boost" && isOwner) { const s = parseInt(await getVal("skills", "1300"), 10) + 50; await setVal("skills", s); await tgCall("sendMessage", { chat_id: chatId, text: `⚡ Навыков: <b>${s}</b>`, parse_mode: "HTML" }); }
-        if (cb.data === "buy_pro" && !isOwner) { const p = parseInt(await getVal("price", "100"), 10); await tgCall("sendInvoice", { chat_id: chatId, title: "Veyloq PRO", description: "Unlimited AI", payload: "pro", provider_token: "", currency: "XTR", prices: [{ label: "PRO", amount: p }] }); }
+        if (cb.data === "adm" && adm) { const s = await stats(); await tg("sendMessage", { chat_id: cid, text: `⚙️ <b>Админ-панель</b>\n💰 Баланс: ${s.stars} ★\n👥 Людей: ${s.users}\nID: ${s.ids.join(", ")}`, parse_mode: "HTML" }); }
+        if (cb.data === "buy" && !adm) { const p = parseInt(await getV("pr", "100"), 10); await tg("sendInvoice", { chat_id: cid, title: "Veyloq PRO", description: "Unlimited AI", payload: "pro", provider_token: "", currency: "XTR", prices: [{ label: "PRO", amount: p }] }); }
         return new Response("OK");
       }
-      const msg = up.message; if (!msg) return new Response("OK");
-      const chatId = msg.chat.id, uid = msg.from?.id, isOwner = uid === OWNER_ID;
-      await trackUser(uid);
-      if ((await getVal("mode", "open")) === "closed" && !isOwner) { await tgCall("sendMessage", { chat_id: chatId, text: "🛠 Техработы." }); return new Response("OK"); }
-      const low = (msg.text || "").trim().toLowerCase();
-      if (low === "/start") { await tgCall("sendMessage", { chat_id: chatId, text: (isOwner ? "👑 <b>Режим Владельца (Безлимит 0 ★)</b>\n\n" : "") + "🌐 <b>Выберите язык / Choose language:</b>", parse_mode: "HTML", reply_markup: { inline_keyboard: [[{ text: "🇷🇺 Русский", callback_data: "lang_ru" }, { text: "🇬🇧 English", callback_data: "lang_en" }]] } }); return new Response("OK"); }
-      if (isOwner && (low === "/admin" || low.includes("настройк") || low === "админ")) { await sendAdmin(chatId); return new Response("OK"); }
-      const lang = await getVal("l_" + chatId, "ru");
-      let userText = msg.text || "";
-      if (msg.voice) {
-        const fi = await tgCall("getFile", { file_id: msg.voice.file_id });
-        const buf = new Uint8Array(await (await fetch(TG_FILE + fi.result.file_path)).arrayBuffer());
+      const m = up.message; if (!m) return new Response("OK");
+      const cid = m.chat.id, uid = m.from?.id, adm = uid === OWNER;
+      await addU(uid);
+      if ((await getV("md", "open")) === "closed" && !adm) { await tg("sendMessage", { chat_id: cid, text: "🛠 Техработы." }); return new Response("OK"); }
+      const low = (m.text || "").trim().toLowerCase();
+      if (low === "/start") { await tg("sendMessage", { chat_id: cid, text: "🌐 <b>Выберите язык / Choose language:</b>", parse_mode: "HTML", reply_markup: { inline_keyboard: [[{ text: "🇷🇺 Русский", callback_data: "ru" }, { text: "🇬🇧 English", callback_data: "en" }]] } }); return new Response("OK"); }
+      if (adm && (low === "/admin" || low.includes("настройк") || low === "админ")) { const s = await stats(); await tg("sendMessage", { chat_id: cid, text: `⚙️ <b>Админ-панель</b>\n💰 Баланс: ${s.stars} ★\n👥 Людей: ${s.users}\nID: ${s.ids.join(", ")}`, parse_mode: "HTML" }); return new Response("OK"); }
+      const lang = await getV("l_" + cid, "ru");
+      let q = m.text || "";
+      if (m.voice) {
+        const fi = await tg("getFile", { file_id: m.voice.file_id });
+        const buf = new Uint8Array(await (await fetch(FILE + fi.result.file_path)).arrayBuffer());
         let bin = ""; for (let i = 0; i < buf.length; i += 8192) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 8192));
-        const stt = await env.AI.run("@cf/openai/whisper-large-v3-turbo", { audio: btoa(bin), language: lang });
-        userText = (stt.text || "").trim();
-        if (userText) await tgCall("sendMessage", { chat_id: chatId, text: `🎙 <b>Распознано:</b>\n<blockquote>${userText}</blockquote>`, parse_mode: "HTML" });
+        q = ((await env.AI.run("@cf/openai/whisper-large-v3-turbo", { audio: btoa(bin), language: lang })).text || "").trim();
       }
-      if (userText) {
-        await tgCall("sendChatAction", { chat_id: chatId, action: "typing" });
-        const res = await runBrain(env, chatId, userText, lang);
+      if (q) {
+        const res = await ask(env, q, lang);
         if (res.image) {
-          const form = new FormData();
-          form.append("chat_id", String(chatId)); form.append("caption", res.text);
-          form.append("photo", new Blob([b64ToBytes(res.image)], { type: "image/png" }), "veyloq.png");
-          await fetch(TG_API + "sendPhoto", { method: "POST", body: form });
-          return new Response("OK");
+          const f = new FormData(); f.append("chat_id", String(cid)); f.append("caption", res.text); f.append("photo", new Blob([b64Bytes(res.image)], { type: "image/png" }), "art.png");
+          await fetch(API + "sendPhoto", { method: "POST", body: f }); return new Response("OK");
         }
-        const btn2 = isOwner ? { text: "⚙️ Админ / Настройки", callback_data: "adm_open" } : { text: `★ PRO (${await getVal("price", "100")} ★)`, callback_data: "buy_pro" };
-        await tgCall("sendMessage", { chat_id: chatId, text: res.text + `\n\n🧬 <i>Навык #${res.skills} сохранён</i>`, parse_mode: "HTML", reply_markup: { inline_keyboard: [[{ text: "🌐 Язык", callback_data: lang === "ru" ? "lang_en" : "lang_ru" }, btn2]] } });
+        const btn = adm ? { text: "⚙️ Админ", callback_data: "adm" } : { text: `★ PRO (${await getV("pr", "100")} ★)`, callback_data: "buy" };
+        await tg("sendMessage", { chat_id: cid, text: res.text + `\n\n🧬 <i>Навык #${res.skills}</i>`, parse_mode: "HTML", reply_markup: { inline_keyboard: [[{ text: "🌐 Язык", callback_data: lang === "ru" ? "en" : "ru" }, btn]] } });
       }
       return new Response("OK");
     }
-    return env.ASSETS ? env.ASSETS.fetch(request) : new Response("Not Found", { status: 404 });
+    return env.ASSETS ? env.ASSETS.fetch(req) : new Response("Not Found", { status: 404 });
   }
 };
