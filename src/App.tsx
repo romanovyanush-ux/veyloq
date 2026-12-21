@@ -1,601 +1,105 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Sparkles } from 'lucide-react';
-import { Header } from './components/Header';
-import { LiveEvolutionStrip } from './components/LiveEvolutionStrip';
-import { VoiceTaskConsole } from './components/VoiceTaskConsole';
-import { OutputVoiceCard } from './components/OutputVoiceCard';
-import { ProPaywallModal } from './components/ProPaywallModal';
-import { ShareCardModal } from './components/ShareCardModal';
-import {
-  INITIAL_RESULT,
-  QUICK_PROMPTS,
-  generateAgentResult,
-} from './data/mockScenarios';
-import {
-  AgentResult,
-  ExecutionStep,
-  FeedbackState,
-  OutputTab,
-  StarPlan,
-} from './types/veyloq';
-import {
-  playNeuralCue,
-  speakVoiceScript,
-  stopVoiceScript,
-} from './utils/audioEngine';
+import React, { useState, useEffect, useRef } from 'react';
+const OWNER_ID = 847972272;
+const TEXTS = {
+  ru: { sub: 'Коллективный голосовой ИИ', skills: 'Навыков', sync: 'GitHub', ok: 'Активен', free: '2 Бесплатно', owner: 'ВЛАДЕЛЕЦ ∞', mic: 'Нажми для записи голоса', rec: 'Говори... Нажми ещё раз', stt: 'Расшифровываю...', hint: 'Или отправь голосовое прямо в чат бота!', ph: 'Напиши вопрос или вставь новость...', btn: 'Запустить Veyloq', wait: 'Думаю и проверяю...', tts: 'Озвучить', ver: '✓ Проверено ИИ • +1 Навык', share: '📤 Поделиться' },
+  en: { sub: 'Collective Voice AI Hive', skills: 'Skills', sync: 'GitHub', ok: 'Active', free: '2 Free', owner: 'OWNER ∞', mic: 'Tap to Record Voice', rec: 'Listening... Tap again', stt: 'Transcribing...', hint: 'Or send a voice note directly in bot chat!', ph: 'Ask anything or paste news...', btn: 'Run Veyloq Agent', wait: 'Analyzing...', tts: 'Voice Reply', ver: '✓ AI Verified • +1 Skill', share: '📤 Share' }
+};
+export function App() {
+  const [lang, setLang] = useState<'ru' | 'en'>(new URLSearchParams(window.location.search).get('lang') === 'en' ? 'en' : 'ru');
+  const [query, setQuery] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [isRec, setIsRec] = useState(false);
+  const [note, setNote] = useState('');
+  const [answer, setAnswer] = useState('');
+  const [skills, setSkills] = useState(1288);
+  const [isOwner, setIsOwner] = useState(false);
+  const recRef = useRef<MediaRecorder | null>(null);
+  const chunks = useRef<Blob[]>([]);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const t = TEXTS[lang];
 
-interface SpeechRecognitionInstance {
-  continuous: boolean;
-  interimResults: boolean;
-  lang: string;
-  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onerror: (() => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-}
-
-function buildInitialSteps(skillsCount: number): ExecutionStep[] {
-  return [
-    {
-      id: 1,
-      label: '1. Transcribing voice',
-      sublabel: 'Neural ASR ready',
-      status: 'pending',
-    },
-    {
-      id: 2,
-      label: `2. Searching ${skillsCount.toLocaleString()} collective skills`,
-      sublabel: 'Vector mesh standby',
-      status: 'pending',
-    },
-    {
-      id: 3,
-      label: '3. Scanning live web',
-      sublabel: 'Multi-source index',
-      status: 'pending',
-    },
-    {
-      id: 4,
-      label: '4. Synthesizing voice & updating GitHub',
-      sublabel: 'Auto-commit ready',
-      status: 'pending',
-    },
-  ];
-}
-
-export default function App() {
-  // Core collective & credit state
-  const [genNumber, setGenNumber] = useState<number>(418);
-  const [freeTasks, setFreeTasks] = useState<number>(2);
-  const [proMode, setProMode] = useState<'none' | 'pack30' | 'unlimited'>('none');
-  const [skillsLearned, setSkillsLearned] = useState<number>(1284);
-  const [lastCommitLabel, setLastCommitLabel] = useState<string>('6m ago');
-
-  // Console state
-  const [isListening, setIsListening] = useState<boolean>(false);
-  const [isProcessing, setIsProcessing] = useState<boolean>(false);
-  const [voiceReplyEnabled, setVoiceReplyEnabled] = useState<boolean>(true);
-  const [inputValue, setInputValue] = useState<string>('');
-  const [liveTranscript, setLiveTranscript] = useState<string>('');
-  const [hasRunOnce, setHasRunOnce] = useState<boolean>(false);
-  const [steps, setSteps] = useState<ExecutionStep[]>(() => buildInitialSteps(1284));
-
-  // Output & audio player state
-  const [result, setResult] = useState<AgentResult>(INITIAL_RESULT);
-  const [activeTab, setActiveTab] = useState<OutputTab>('answer');
-  const [feedback, setFeedback] = useState<FeedbackState>('none');
-  const [isPlaying, setIsPlaying] = useState<boolean>(false);
-  const [playbackTime, setPlaybackTime] = useState<number>(0);
-  const [playbackSpeed, setPlaybackSpeed] = useState<1 | 1.25 | 1.5>(1);
-
-  // Modals & toast
-  const [paywallOpen, setPaywallOpen] = useState<boolean>(false);
-  const [outOfCreditsPrompt, setOutOfCreditsPrompt] = useState<boolean>(false);
-  const [shareOpen, setShareOpen] = useState<boolean>(false);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-
-  // Refs for timers & speech recognition
-  const timersRef = useRef<number[]>([]);
-  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
-  const realSpeechDetectedRef = useRef<boolean>(false);
-  const capturedTranscriptRef = useRef<string>('');
-  const voiceDemoIndexRef = useRef<number>(0);
-
-  const showToast = useCallback((msg: string) => {
-    setToastMessage(msg);
+  useEffect(() => {
+    const tg = (window as any).Telegram?.WebApp;
+    if (tg) { tg.ready(); tg.expand(); if (tg.initDataUnsafe?.user?.id === OWNER_ID) setIsOwner(true); }
   }, []);
 
-  useEffect(() => {
-    if (!toastMessage) return;
-    const t = window.setTimeout(() => setToastMessage(null), 3800);
-    return () => window.clearTimeout(t);
-  }, [toastMessage]);
+  const playTTS = (txt?: string) => {
+    const s = txt || answer;
+    if (!s) return;
+    if (audioRef.current) audioRef.current.pause();
+    const a = new Audio('/api/tts?lang=' + lang + '&text=' + encodeURIComponent(s.slice(0, 400)));
+    audioRef.current = a;
+    a.play().catch(() => {});
+  };
 
-  const clearScheduledTimers = useCallback(() => {
-    timersRef.current.forEach((id) => window.clearTimeout(id));
-    timersRef.current = [];
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      clearScheduledTimers();
-      stopVoiceScript();
-      try {
-        recognitionRef.current?.stop();
-      } catch {
-        // Ignore if not running
-      }
-    };
-  }, [clearScheduledTimers]);
-
-  // Synchronized audio playback progress loop
-  useEffect(() => {
-    if (!isPlaying) return;
-    const interval = window.setInterval(() => {
-      setPlaybackTime((prev) => {
-        const next = prev + 0.1 * playbackSpeed;
-        if (next >= result.voiceDurationSec) {
-          setIsPlaying(false);
-          stopVoiceScript();
-          return 0;
-        }
-        return next;
-      });
-    }, 100);
-    return () => window.clearInterval(interval);
-  }, [isPlaying, playbackSpeed, result.voiceDurationSec]);
-
-  const startVoicePlayback = useCallback(
-    (scriptText: string, speed: 1 | 1.25 | 1.5, resetPosition = false) => {
-      if (resetPosition) {
-        setPlaybackTime(0);
-      }
-      setIsPlaying(true);
-      speakVoiceScript(scriptText, speed);
-    },
-    []
-  );
-
-  const handleTogglePlay = useCallback(() => {
-    if (isPlaying) {
-      setIsPlaying(false);
-      stopVoiceScript();
-    } else {
-      startVoicePlayback(result.voiceScript, playbackSpeed, playbackTime >= result.voiceDurationSec - 0.3);
-    }
-  }, [isPlaying, playbackSpeed, playbackTime, result.voiceDurationSec, result.voiceScript, startVoicePlayback]);
-
-  const handleSeek = useCallback(
-    (timeSec: number) => {
-      setPlaybackTime(timeSec);
-      if (isPlaying) {
-        speakVoiceScript(result.voiceScript, playbackSpeed);
-      }
-    },
-    [isPlaying, playbackSpeed, result.voiceScript]
-  );
-
-  const handleCycleSpeed = useCallback(() => {
-    const nextSpeed: 1 | 1.25 | 1.5 =
-      playbackSpeed === 1 ? 1.25 : playbackSpeed === 1.25 ? 1.5 : 1;
-    setPlaybackSpeed(nextSpeed);
-    if (isPlaying) {
-      speakVoiceScript(result.voiceScript, nextSpeed);
-    }
-  }, [isPlaying, playbackSpeed, result.voiceScript]);
-
-  // Core agent execution pipeline
-  const runAgentTask = useCallback(
-    (rawQuery: string, mode: 'voice' | 'text') => {
-      const cleanQuery = rawQuery.trim();
-      if (!cleanQuery || isProcessing) return;
-
-      // Credit gate check
-      if (proMode !== 'unlimited' && freeTasks <= 0) {
-        setOutOfCreditsPrompt(true);
-        setPaywallOpen(true);
-        return;
-      }
-
-      clearScheduledTimers();
-      stopVoiceScript();
-      setIsPlaying(false);
-      setPlaybackTime(0);
-      setIsListening(false);
-      setIsProcessing(true);
-      setHasRunOnce(true);
-      setFeedback('none');
-      setInputValue(cleanQuery);
-
-      if (proMode !== 'unlimited') {
-        setFreeTasks((prev) => Math.max(0, prev - 1));
-      }
-
-      const snapshotSkills = skillsLearned;
-      setSteps([
-        {
-          id: 1,
-          label: '1. Transcribing voice',
-          sublabel: mode === 'voice' ? 'Decoding audio tokens…' : 'Parsing prompt intent…',
-          status: 'active',
-        },
-        {
-          id: 2,
-          label: `2. Searching ${snapshotSkills.toLocaleString()} collective skills`,
-          sublabel: 'Queued',
-          status: 'pending',
-        },
-        {
-          id: 3,
-          label: '3. Scanning live web',
-          sublabel: 'Queued',
-          status: 'pending',
-        },
-        {
-          id: 4,
-          label: '4. Synthesizing voice & updating GitHub',
-          sublabel: 'Queued',
-          status: 'pending',
-        },
-      ]);
-
-      // Step 1 -> 2
-      const t1 = window.setTimeout(() => {
-        playNeuralCue('step');
-        setSteps((prev) =>
-          prev.map((s) =>
-            s.id === 1
-              ? { ...s, status: 'completed', sublabel: 'Intent locked', latencyMs: 138 }
-              : s.id === 2
-                ? { ...s, status: 'active', sublabel: 'Matching skill nodes…' }
-                : s
-          )
-        );
-      }, 650);
-
-      // Step 2 -> 3
-      const t2 = window.setTimeout(() => {
-        playNeuralCue('step');
-        setSteps((prev) =>
-          prev.map((s) =>
-            s.id === 2
-              ? { ...s, status: 'completed', sublabel: '16 skills matched', latencyMs: 274 }
-              : s.id === 3
-                ? { ...s, status: 'active', sublabel: 'Verifying live sources…' }
-                : s
-          )
-        );
-      }, 1450);
-
-      // Step 3 -> 4
-      const t3 = window.setTimeout(() => {
-        playNeuralCue('step');
-        setSteps((prev) =>
-          prev.map((s) =>
-            s.id === 3
-              ? { ...s, status: 'completed', sublabel: 'Sources corroborated', latencyMs: 612 }
-              : s.id === 4
-                ? { ...s, status: 'active', sublabel: 'Pushing commit to main…' }
-                : s
-          )
-        );
-      }, 2400);
-
-      // Step 4 -> Complete
-      const t4 = window.setTimeout(() => {
-        const nextResult = generateAgentResult(cleanQuery, mode, snapshotSkills);
-
-        setSteps((prev) =>
-          prev.map((s) =>
-            s.id === 4
-              ? { ...s, status: 'completed', sublabel: `SHA ${nextResult.unlockedSkill.commitSha}`, latencyMs: 384 }
-              : s
-          )
-        );
-
-        setSkillsLearned((prev) => prev + 1);
-        setGenNumber((prev) => prev + 1);
-        setLastCommitLabel('Just now');
-        setResult(nextResult);
-        setActiveTab('answer');
-        setIsProcessing(false);
-        playNeuralCue('complete');
-        showToast(
-          `+1 Skill auto-committed to GitHub (${nextResult.unlockedSkill.commitSha})`
-        );
-
-        if (voiceReplyEnabled) {
-          startVoicePlayback(nextResult.voiceScript, playbackSpeed, true);
-        }
-      }, 3250);
-
-      timersRef.current.push(t1, t2, t3, t4);
-    },
-    [
-      clearScheduledTimers,
-      freeTasks,
-      isProcessing,
-      playbackSpeed,
-      proMode,
-      showToast,
-      skillsLearned,
-      startVoicePlayback,
-      voiceReplyEnabled,
-    ]
-  );
-
-  // Stop listening & dispatch voice query
-  const handleStopListening = useCallback(() => {
-    clearScheduledTimers();
+  const runAgent = async (custom?: string) => {
+    const q = (custom ?? query).trim();
+    if (!q || loading) return;
+    setLoading(true);
     try {
-      recognitionRef.current?.stop();
-    } catch {
-      // Ignore if already stopped
-    }
-    recognitionRef.current = null;
-    setIsListening(false);
+      const r = await fetch('/api/agent', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: q, lang }) });
+      const d = await r.json();
+      setAnswer(d.answer);
+      setSkills((n) => n + 1);
+      playTTS(d.answer);
+    } catch { setAnswer('Error'); } finally { setLoading(false); }
+  };
 
-    const fallbackDemo =
-      QUICK_PROMPTS[voiceDemoIndexRef.current % QUICK_PROMPTS.length].query;
-    const chosen = capturedTranscriptRef.current.trim() || fallbackDemo;
-    setLiveTranscript('');
-    runAgentTask(chosen, 'voice');
-  }, [clearScheduledTimers, runAgentTask]);
-
-  // Start listening (real Web Speech API + seamless live demo voice capture fallback)
-  const handleStartListening = useCallback(() => {
-    if (isProcessing) return;
-
-    if (proMode !== 'unlimited' && freeTasks <= 0) {
-      setOutOfCreditsPrompt(true);
-      setPaywallOpen(true);
-      return;
-    }
-
-    clearScheduledTimers();
-    stopVoiceScript();
-    setIsPlaying(false);
-    playNeuralCue('listen');
-
-    realSpeechDetectedRef.current = false;
-    capturedTranscriptRef.current = '';
-    setLiveTranscript('');
-    setIsListening(true);
-
-    // Pick next voice prompt for seamless demo simulation if mic is silent/unavailable
-    const demoPrompt =
-      QUICK_PROMPTS[voiceDemoIndexRef.current % QUICK_PROMPTS.length].query;
-    voiceDemoIndexRef.current += 1;
-
-    // Try native SpeechRecognition if browser supports it
+  const toggleMic = async () => {
+    if (isRec && recRef.current) { recRef.current.stop(); setIsRec(false); setNote(t.stt); return; }
     try {
-      const Win = window as unknown as {
-        SpeechRecognition?: new () => SpeechRecognitionInstance;
-        webkitSpeechRecognition?: new () => SpeechRecognitionInstance;
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const rec = new MediaRecorder(stream);
+      chunks.current = [];
+      rec.ondataavailable = (e) => chunks.current.push(e.data);
+      rec.onstop = async () => {
+        stream.getTracks().forEach((tr) => tr.stop());
+        const d = await (await fetch('/api/voice', { method: 'POST', body: new Blob(chunks.current, { type: 'audio/webm' }) })).json();
+        setNote('');
+        if (d.text) { setQuery(d.text); runAgent(d.text); }
       };
-      const SpeechRec = Win.SpeechRecognition || Win.webkitSpeechRecognition;
-
-      if (SpeechRec) {
-        const recognition = new SpeechRec();
-        recognition.continuous = false;
-        recognition.interimResults = true;
-        recognition.lang = 'en-US';
-
-        recognition.onresult = (event) => {
-          let fullText = '';
-          for (let i = 0; i < event.results.length; i++) {
-            fullText += event.results[i][0]?.transcript || '';
-          }
-          if (fullText.trim()) {
-            realSpeechDetectedRef.current = true;
-            capturedTranscriptRef.current = fullText.trim();
-            setLiveTranscript(fullText.trim());
-          }
-        };
-
-        recognition.onend = () => {
-          if (realSpeechDetectedRef.current && capturedTranscriptRef.current.trim()) {
-            clearScheduledTimers();
-            setIsListening(false);
-            const finalSpoken = capturedTranscriptRef.current.trim();
-            setLiveTranscript('');
-            runAgentTask(finalSpoken, 'voice');
-          }
-        };
-
-        recognition.onerror = () => {
-          // Fallback timer handles voice capture smoothly
-        };
-
-        recognitionRef.current = recognition;
-        recognition.start();
-      }
-    } catch {
-      // Fallback timer handles voice capture smoothly
-    }
-
-    // If no real mic audio arrives within 1.3s, smoothly stream simulated voice capture
-    const words = demoPrompt.split(' ');
-    const fallbackStart = window.setTimeout(() => {
-      if (realSpeechDetectedRef.current) return;
-
-      let wordIndex = 0;
-      const streamNext = () => {
-        if (realSpeechDetectedRef.current) return;
-        wordIndex += 2;
-        const partial = words.slice(0, wordIndex).join(' ');
-        capturedTranscriptRef.current = partial;
-        setLiveTranscript(`"${partial}${wordIndex < words.length ? '…' : '"'}`);
-
-        if (wordIndex < words.length) {
-          const stepTimer = window.setTimeout(streamNext, 130);
-          timersRef.current.push(stepTimer);
-        } else {
-          const finishTimer = window.setTimeout(() => {
-            if (!realSpeechDetectedRef.current) {
-              try {
-                recognitionRef.current?.stop();
-              } catch {
-                // ignore
-              }
-              setIsListening(false);
-              setLiveTranscript('');
-              runAgentTask(demoPrompt, 'voice');
-            }
-          }, 420);
-          timersRef.current.push(finishTimer);
-        }
-      };
-
-      streamNext();
-    }, 1350);
-
-    timersRef.current.push(fallbackStart);
-  }, [
-    clearScheduledTimers,
-    freeTasks,
-    isProcessing,
-    proMode,
-    runAgentTask,
-  ]);
-
-  const handleFeedback = useCallback(
-    (type: 'up' | 'down', reason?: string) => {
-      setFeedback(type);
-      playNeuralCue('step');
-      if (type === 'up') {
-        showToast('Training signal recorded • +0.04 neural weight applied');
-      } else {
-        showToast(`Refinement logged (${reason || 'Feedback'}) • Queued for Gen #${genNumber + 1}`);
-      }
-    },
-    [genNumber, showToast]
-  );
-
-  const handleUnlockPro = useCallback(
-    (plan: StarPlan) => {
-      setPaywallOpen(false);
-      setOutOfCreditsPrompt(false);
-      playNeuralCue('unlock');
-
-      if (plan.tasksAdded === 'unlimited') {
-        setProMode('unlimited');
-        showToast('PRO Unlimited + Auto-Monitors unlocked via Telegram Stars ★');
-      } else {
-        setProMode('pack30');
-        setFreeTasks((prev) => prev + 30);
-        showToast('+30 Voice & Deep Tasks credited via Telegram Stars ★');
-      }
-    },
-    [showToast]
-  );
+      recRef.current = rec; rec.start(); setIsRec(true); setNote(t.rec);
+    } catch { setNote(t.hint); }
+  };
 
   return (
-    <div className="neural-grid-bg relative min-h-screen bg-[#05070C] text-[#F1F5F9]">
-      {/* Top ambient background glow */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-x-0 top-0 h-80 bg-gradient-to-b from-[#06B6D4]/[0.08] via-[#10B981]/[0.03] to-transparent"
-      />
-
-      {/* Section 1: Header */}
-      <Header
-        genNumber={genNumber}
-        freeTasks={freeTasks}
-        proMode={proMode}
-        onOpenPaywall={() => {
-          setOutOfCreditsPrompt(false);
-          setPaywallOpen(true);
-        }}
-      />
-
-      {/* Main Content Container */}
-      <main className="relative z-10">
-        {/* Section 2: Live Evolution Strip */}
-        <LiveEvolutionStrip
-          skillsLearned={skillsLearned}
-          lastCommitLabel={lastCommitLabel}
-          latestCommitSha={result.unlockedSkill.commitSha}
-          latestCommitMessage={result.unlockedSkill.commitMessage}
-          isProcessing={isProcessing}
-        />
-
-        {/* Section 3: Voice & Task Console */}
-        <VoiceTaskConsole
-          isListening={isListening}
-          isProcessing={isProcessing}
-          voiceReplyEnabled={voiceReplyEnabled}
-          inputValue={inputValue}
-          liveTranscript={liveTranscript}
-          steps={steps}
-          hasRunOnce={hasRunOnce}
-          skillsLearned={skillsLearned}
-          onToggleVoiceReply={() => {
-            setVoiceReplyEnabled((prev) => !prev);
-            if (voiceReplyEnabled && isPlaying) {
-              setIsPlaying(false);
-              stopVoiceScript();
-            }
-          }}
-          onChangeInput={setInputValue}
-          onStartListening={handleStartListening}
-          onStopListening={handleStopListening}
-          onRunTask={runAgentTask}
-        />
-
-        {/* Section 4: Output & Voice Player Card */}
-        <OutputVoiceCard
-          result={result}
-          activeTab={activeTab}
-          onTabChange={setActiveTab}
-          isPlaying={isPlaying}
-          playbackTime={playbackTime}
-          playbackSpeed={playbackSpeed}
-          voiceReplyEnabled={voiceReplyEnabled}
-          feedback={feedback}
-          onTogglePlay={handleTogglePlay}
-          onSeek={handleSeek}
-          onCycleSpeed={handleCycleSpeed}
-          onFeedback={handleFeedback}
-          onOpenShare={() => setShareOpen(true)}
-        />
-      </main>
-
-      {/* Section 5: PRO Paywall Modal */}
-      <ProPaywallModal
-        isOpen={paywallOpen}
-        onClose={() => setPaywallOpen(false)}
-        onSuccessUnlock={handleUnlockPro}
-        outOfCredits={outOfCreditsPrompt}
-      />
-
-      {/* Viral Share Result Card Modal */}
-      <ShareCardModal
-        isOpen={shareOpen}
-        onClose={() => setShareOpen(false)}
-        result={result}
-        genNumber={genNumber}
-        skillsLearned={skillsLearned}
-      />
-
-      {/* Live Notification Toast */}
-      {toastMessage && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed bottom-4 left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-center gap-2.5 rounded-xl border border-[#10B981]/45 bg-[#0E131F]/95 px-4 py-2.5 text-xs font-medium text-[#F1F5F9] shadow-[0_12px_36px_rgba(0,0,0,0.75)] backdrop-blur-xl"
-        >
-          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#10B981]/20 text-[#10B981]">
-            {toastMessage.includes('★') ? (
-              <Sparkles className="h-3.5 w-3.5" />
-            ) : (
-              <CheckCircle2 className="h-3.5 w-3.5" />
-            )}
-          </span>
-          <span className="truncate font-mono text-[11px]">{toastMessage}</span>
+    <div className="min-h-screen bg-[#05070C] text-slate-100 pb-10">
+      <header className="sticky top-0 z-30 bg-[#0E131F]/90 backdrop-blur border-b border-cyan-500/20 px-4 py-3 flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-cyan-500 to-emerald-400 text-slate-950 font-bold flex items-center justify-center">V</div>
+          <div>
+            <div className="flex items-center gap-1.5 font-bold text-base"><span>Veyloq</span><span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400">Gen #{skills - 866}</span></div>
+            <p className="text-[10px] text-slate-400">{t.sub}</p>
+          </div>
         </div>
-      )}
+        <div className="flex items-center gap-1.5">
+          <button onClick={() => setLang(lang === 'ru' ? 'en' : 'ru')} className="text-xs font-bold px-2.5 py-1.5 rounded-lg bg-slate-900 border border-cyan-500/40 text-cyan-300">{lang === 'ru' ? '🇷🇺 RU' : '🇬🇧 EN'}</button>
+          <a href="https://t.me" className="text-xs font-bold px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-cyan-500 to-emerald-400 text-slate-950">★ PRO</a>
+        </div>
+      </header>
+      <div className="px-4 pt-3">
+        <div className="rounded-xl bg-[#0E131F] border border-slate-800 px-3 py-2 flex justify-between text-[11px] text-slate-300">
+          <span>{t.skills}: <strong className="text-cyan-400">{skills}</strong></span>
+          <span>{t.sync}: <strong className="text-emerald-400">{t.ok}</strong></span>
+          <span className="text-amber-300 font-semibold">{isOwner ? t.owner : t.free}</span>
+        </div>
+      </div>
+      <main className="px-4 mt-4 space-y-4">
+        <section className="rounded-2xl bg-[#0E131F] border border-cyan-500/20 p-5 text-center space-y-4">
+          <button onClick={toggleMic} className={`w-20 h-20 mx-auto rounded-full flex items-center justify-center text-slate-950 text-2xl shadow-lg ${isRec ? 'bg-rose-500 animate-pulse' : 'bg-gradient-to-tr from-cyan-500 to-emerald-400'}`}>{isRec ? '⏹' : '🎙'}</button>
+          <p className="text-xs text-slate-300">{note || t.mic}</p>
+          <textarea rows={3} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t.ph} className="w-full rounded-xl bg-slate-950 border border-slate-800 p-3 text-sm text-white" />
+          <button onClick={() => runAgent()} disabled={loading} className="w-full py-3 rounded-xl font-bold text-sm bg-gradient-to-r from-cyan-500 to-emerald-400 text-slate-950">{loading ? t.wait : t.btn}</button>
+        </section>
+        {answer && (
+          <section className="rounded-2xl bg-[#0E131F] border border-emerald-500/30 p-4 space-y-3">
+            <div className="flex justify-between items-center text-xs"><span className="text-emerald-400 font-semibold">{t.ver}</span><button onClick={() => playTTS()} className="px-2.5 py-1 rounded-lg bg-cyan-500/20 text-cyan-300 font-semibold">🔊 {t.tts}</button></div>
+            <p className="text-sm text-slate-100 whitespace-pre-line">{answer}</p>
+            <button onClick={() => window.open('https://t.me' + encodeURIComponent(answer.slice(0, 200)))} className="w-full py-2 rounded-xl bg-slate-900 border border-cyan-500/30 text-xs text-cyan-300 font-semibold">{t.share}</button>
+          </section>
+        )}
+      </main>
     </div>
   );
 }
+export default App;
